@@ -7,8 +7,14 @@ import com.nosfabrica.graperank.db.Neo4jHelper;
 import com.nosfabrica.graperank.db.Neo4jWorkerGraph;
 import com.nosfabrica.graperank.db.PostgresHelper;
 import com.nosfabrica.graperank.db.WorkerGraph;
+import com.nosfabrica.graperank.snapshot.GraphSnapshot;
+import com.nosfabrica.graperank.snapshot.SnapshotBuilder;
+import com.nosfabrica.graperank.snapshot.SnapshotLoader;
+import com.nosfabrica.graperank.snapshot.SnapshotStore;
+import com.nosfabrica.graperank.snapshot.SnapshotWorkerGraph;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.exceptions.JedisConnectionException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
@@ -61,9 +67,28 @@ public class Main {
     private static final int NEO4J_GATHER_SESSIONS =
             Integer.parseInt(System.getenv().getOrDefault("NEO4J_GATHER_SESSIONS", "8").trim());
 
-    /** The graph a run reads (see {@link GraphChoice}); no snapshot exists yet. */
+    // Unset: no snapshots, every run reads Neo4j.
+    private static final String GRAPH_SNAPSHOT_DIR = System.getenv("GRAPH_SNAPSHOT_DIR");
+    private static final long GRAPH_SNAPSHOT_MIN_GAP_MS = 1000L * Long.parseLong(
+            System.getenv().getOrDefault("GRAPH_SNAPSHOT_MIN_GAP_SECONDS", "60").trim());
+    private static final int GRAPH_SNAPSHOT_LOAD_SESSIONS =
+            Integer.parseInt(System.getenv().getOrDefault("GRAPH_SNAPSHOT_LOAD_SESSIONS", "8").trim());
+    private static final int SNAPSHOT_IDS_PER_QUERY = 5000;
+    private static final int SNAPSHOT_GATHER_THREADS = 4;
+    private static final SnapshotStore snapshots = GRAPH_SNAPSHOT_DIR == null || GRAPH_SNAPSHOT_DIR.isBlank() ? null
+            : new SnapshotStore(Path.of(GRAPH_SNAPSHOT_DIR), () -> new Jedis(REDIS_HOST, REDIS_PORT));
+
+    /** The graph a run reads (see {@link GraphChoice}). Without a snapshot here a default run
+     * reads Neo4j and asks for one. */
     static WorkerGraph openGraph(String requested) {
-        GraphChoice.resolve(requested, false);
+        GraphSnapshot snapshot = snapshots == null ? null : snapshots.current();
+        String type = GraphChoice.resolve(requested, snapshot != null);
+        if (GraphChoice.SNAPSHOT.equals(type)) {
+            System.out.println("Graph snapshot generation " + snapshot.generation() + ", built "
+                    + (System.currentTimeMillis() - snapshot.builtAtMillis()) / 1000 + " s ago");
+            return new SnapshotWorkerGraph(snapshot, SNAPSHOT_GATHER_THREADS);
+        }
+        if (snapshots != null && snapshot == null) snapshots.requestRefresh();
         return new Neo4jWorkerGraph(neo4jHelper, NEO4J_GATHER_SESSIONS);
     }
 
@@ -82,6 +107,21 @@ public class Main {
 
     public static void main(String[] args) {
         Runtime.getRuntime().addShutdownHook(new Thread(neo4jHelper::close));
+        if (snapshots != null) {
+            try {
+                new SnapshotBuilder(snapshots, () -> new SnapshotLoader(neo4jHelper.driver(),
+                        GRAPH_SNAPSHOT_LOAD_SESSIONS, SNAPSHOT_IDS_PER_QUERY).load(), GRAPH_SNAPSHOT_MIN_GAP_MS)
+                        // Its own thread: a build must not hold up the job lease heartbeats.
+                        .start(Executors.newSingleThreadScheduledExecutor(r -> {
+                            Thread t = new Thread(r, "graph-snapshot");
+                            t.setDaemon(true);
+                            return t;
+                        }));
+                System.out.println("Graph snapshots in " + GRAPH_SNAPSHOT_DIR);
+            } catch (Exception e) {
+                System.err.println("Graph snapshots off, the builder did not start: " + e);
+            }
+        }
         leaseTimer.scheduleAtFixedRate(Main::requeueStaleClaims, 0, JobLease.REAP_EVERY_MS, TimeUnit.MILLISECONDS);
 
         while (true) { // reconnect loop

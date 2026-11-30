@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * The tables are created here as the server's migrations create them.
  */
-abstract class WorkerGraphContractTest {
+public abstract class WorkerGraphContractTest {
 
     private static final String NEO4J = env("WORKER_IT_NEO4J", "bolt://127.0.0.1:7687");
     private static final String NEO4J_PASSWORD = env("WORKER_IT_NEO4J_PASSWORD", "testpassword");
@@ -68,7 +68,31 @@ abstract class WorkerGraphContractTest {
     static final Map<String, Integer> IDS = new HashMap<>();
 
     /** The implementation under test, reading the seeded graph. */
-    abstract WorkerGraph graph() throws Exception;
+    protected abstract WorkerGraph graph() throws Exception;
+
+    protected static Driver driver() {
+        return driver;
+    }
+
+    protected static Neo4jHelper neo4jHelper() {
+        return neo4j;
+    }
+
+    protected static StoredScores stored() {
+        return postgres;
+    }
+
+    protected static int idOf(String pubkey) {
+        return IDS.get(pubkey);
+    }
+
+    protected static String observerKey() {
+        return OBSERVER;
+    }
+
+    protected static String newObserverKey() {
+        return NEW_OBSERVER;
+    }
 
     static int id(String pubkey) {
         return IDS.get(pubkey);
@@ -140,18 +164,21 @@ abstract class WorkerGraphContractTest {
 
     @AfterAll
     static void close() {
+        try (Session session = driver.session()) {
+            session.run("MATCH (n:NostrUser) WHERE n.pubkey IN $pubkeys DETACH DELETE n",
+                    Values.parameters("pubkeys", List.of(OBSERVER, A, B, C, D, E, NO_ID, NEW_OBSERVER))).consume();
+        }
         neo4j.close();
         driver.close();
     }
 
     @Test
-    void theWalkGivesIdsAndHopsAndLeavesOutNodesWithoutAnId() throws Exception {
+    void theWalkGivesIdsAndHopsOfUsersWithAnId() throws Exception {
         try (WorkerGraph graph = graph()) {
             Walk walk = graph.walk(id(OBSERVER));
             Map<Integer, Integer> hops = new HashMap<>();
             for (int i = 0; i < walk.ids().length; i++) hops.put(walk.ids()[i], walk.hops()[i]);
             assertEquals(Map.of(id(A), 1, id(B), 1, id(C), 2), hops);
-            assertEquals(1, walk.withoutId());
         }
     }
 

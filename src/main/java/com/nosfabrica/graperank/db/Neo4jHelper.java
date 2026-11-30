@@ -34,6 +34,10 @@ public class Neo4jHelper implements AutoCloseable {
         driver.close();
     }
 
+    public Driver driver() {
+        return driver;
+    }
+
     /** One pruning BFS from the Observer. Group on the node, not on its properties: grouping on
      * properties returned wrong values on Neo4j 5.26. */
     public Walk walk(int observer) {

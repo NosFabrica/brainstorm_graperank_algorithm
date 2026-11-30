@@ -14,7 +14,7 @@ public interface WorkerGraph extends AutoCloseable {
     /** The penalised NIP-05 status of each of [ids] that has one. */
     Map<Integer, String> penalisedNip05Of(int[] ids);
 
-    /** Who follows, mutes and reports each of [ratees]: each ratee's raters together, ascending.
+    /** Who follows, mutes and reports each of [ratees]: ratees ascending, each one's raters together and ascending.
      * Raters may be users the run does not score. Called from up to {@link #parallelism()} threads. */
     IncomingRelationships incoming(int[] ratees);
 

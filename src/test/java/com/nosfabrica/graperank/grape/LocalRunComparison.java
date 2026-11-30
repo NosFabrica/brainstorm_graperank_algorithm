@@ -58,4 +58,36 @@ class LocalRunComparison {
             }
         }
     }
+
+    /** COMPARE_SNAPSHOT=1: the same Observer from a snapshot built here and from Neo4j; must be equal. */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "COMPARE_SNAPSHOT", matches = "1")
+    void snapshotEqualsNeo4j() throws Exception {
+        String observer = System.getenv("COMPARE_OBSERVER");
+        PostgresHelper postgres = new PostgresHelper(System.getenv("COMPARE_PG_HOST"), "5432", "scorecard", "postgres",
+                System.getenv("COMPARE_PG_PASSWORD"));
+        try (Neo4jHelper graph = new Neo4jHelper(System.getenv("COMPARE_NEO4J"), "neo4j", System.getenv("COMPARE_NEO4J_PASSWORD"))) {
+            int observerId = postgres.idsOf(List.of(observer)).get(observer);
+            java.nio.file.Path file = java.nio.file.Files.createTempDirectory("snapshot").resolve("graph.bin");
+            com.nosfabrica.graperank.snapshot.SnapshotFile.write(
+                    new com.nosfabrica.graperank.snapshot.SnapshotLoader(graph.driver(), 8, 5000).load(), file, 1, 0);
+            var snapshot = com.nosfabrica.graperank.snapshot.GraphSnapshot.open(file);
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            String expected = null;
+            for (int pass = 1; pass <= 2; pass++) {
+                IdGrapeRankResult fromNeo4j = new GrapeRankAlgorithm(new Neo4jWorkerGraph(graph, 8), postgres)
+                        .graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
+                IdGrapeRankResult fromSnapshot = new GrapeRankAlgorithm(
+                        new com.nosfabrica.graperank.snapshot.SnapshotWorkerGraph(snapshot, 4), postgres)
+                        .graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
+                System.out.printf("COMPARE pass %d: neo4j %.2f s, snapshot %.2f s%n", pass,
+                        fromNeo4j.getDurationSeconds(), fromSnapshot.getDurationSeconds());
+                fromNeo4j.setDurationSeconds(0);
+                fromSnapshot.setDurationSeconds(0);
+                expected = mapper.writeValueAsString(fromNeo4j);
+                org.junit.jupiter.api.Assertions.assertEquals(expected, mapper.writeValueAsString(fromSnapshot));
+            }
+            System.out.println("COMPARE snapshot equals neo4j: " + expected.length() + " bytes of result");
+        }
+    }
 }

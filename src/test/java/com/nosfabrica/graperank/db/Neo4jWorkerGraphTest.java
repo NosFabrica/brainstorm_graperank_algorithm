@@ -14,8 +14,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class Neo4jWorkerGraphTest extends WorkerGraphContractTest {
 
     @Override
-    WorkerGraph graph() {
+    protected WorkerGraph graph() {
         return new Neo4jWorkerGraph(neo4j, 2);
+    }
+
+    @Test
+    void theWalkCountsReachedNodesWithoutAnId() {
+        assertEquals(1, graph().walk(id(OBSERVER)).withoutId());
     }
 
     @Test
