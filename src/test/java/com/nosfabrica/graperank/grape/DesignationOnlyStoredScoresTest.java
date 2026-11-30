@@ -1,7 +1,7 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyGraphDB;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.rank.ScoreCard;
@@ -31,7 +31,7 @@ class DesignationOnlyStoredScoresTest {
     private static final String PROVIDER = "provider";
 
     private static GrapeRankResult run(ReachableUser providerStored) {
-        IGraphDB graph = new IGraphDB() {
+        PubkeyGraphDB graph = new PubkeyGraphDB() {
             @Override
             public Map<String, ReachableUser> getReachableUsers(String observer) {
                 Map<String, ReachableUser> reachable = new HashMap<>();
@@ -47,7 +47,7 @@ class DesignationOnlyStoredScoresTest {
                 return out;
             }
         };
-        IRelationshipsCache cache = new IRelationshipsCache() {
+        PubkeyRelationshipsCache cache = new PubkeyRelationshipsCache() {
             @Override
             public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
                 List<RelationshipInfo> out = new ArrayList<>();
@@ -74,7 +74,7 @@ class DesignationOnlyStoredScoresTest {
                 return out;
             }
         };
-        return new GrapeRankAlgorithm(graph, cache).graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, List.of());
+        return new PubkeyRun(graph, cache).graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, List.of());
     }
 
     @Test

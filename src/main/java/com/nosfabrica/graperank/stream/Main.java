@@ -3,12 +3,9 @@ package com.nosfabrica.graperank.stream;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IdRelationshipsCache;
 import com.nosfabrica.graperank.db.Neo4jHelper;
+import com.nosfabrica.graperank.db.Neo4jRelationshipsCache;
 import com.nosfabrica.graperank.db.PostgresHelper;
-import com.nosfabrica.graperank.db.RedisRelationshipsHelper;
-import com.nosfabrica.graperank.db.RunIds;
 import com.nosfabrica.graperank.db.ScorecardGraphDB;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.exceptions.JedisConnectionException;
@@ -59,29 +56,31 @@ public class Main {
 
     // One driver per process: a driver per message leaked its pool and native buffers.
     private static final Neo4jHelper neo4jHelper = new Neo4jHelper(NEO4J_URL, NEO4J_USERNAME, NEO4J_PASSWORD);
-    // With SCORES_IN_POSTGRES the stored scores come from the Scorecard database, not Neo4j properties.
+    // Stored scores and User ids live in the Scorecard database; the worker refuses to start without it.
     private static final PostgresHelper postgresHelper = PostgresHelper.fromEnv(System.getenv());
-    /** Stored scores and the Redis sets as one run sees them: Neo4j properties and pubkey-named
-     * sets, or, with SCORES_IN_POSTGRES, Postgres and id-named sets sharing the run's ids,
-     * which also name the users in the result. */
-    private record Run(GrapeRankAlgorithm algorithm, RunIds ids) {
-        /** The result as it goes on the wire: users named by User id when the run has ids. */
-        GrapeRankResult named(String observer, GrapeRankResult result) {
-            return ids == null ? result : new IdGrapeRankResult(observer, result, ids);
-        }
+    private static final int NEO4J_GATHER_SESSIONS =
+            Integer.parseInt(System.getenv().getOrDefault("NEO4J_GATHER_SESSIONS", "8").trim());
+
+    private static GrapeRankAlgorithm newRun() {
+        return new GrapeRankAlgorithm(new ScorecardGraphDB(neo4jHelper, postgresHelper),
+                new Neo4jRelationshipsCache(neo4jHelper, NEO4J_GATHER_SESSIONS));
     }
 
-    private static Run newRun() {
-        if (postgresHelper == null) return new Run(new GrapeRankAlgorithm(neo4jHelper, relationshipsCache), null);
-        RunIds runIds = new RunIds(postgresHelper);
-        IGraphDB graphDb = new ScorecardGraphDB(neo4jHelper, postgresHelper, runIds);
-        return new Run(new GrapeRankAlgorithm(graphDb, new IdRelationshipsCache(relationshipsCache, runIds)), runIds);
+    /** The User ids of [pubkeys]; those without one are left out and counted in the log. */
+    private static List<Integer> idsOf(List<String> pubkeys, Map<String, Integer> ids, String what) {
+        List<Integer> out = new ArrayList<>(pubkeys.size());
+        for (String pubkey : pubkeys) {
+            Integer id = ids.get(pubkey);
+            if (id != null) out.add(id);
+        }
+        if (out.size() < pubkeys.size()) {
+            System.out.println("Ignoring " + (pubkeys.size() - out.size()) + " " + what + " keys without a User id");
+        }
+        return out;
     }
-    private static final RedisRelationshipsHelper relationshipsCache = new RedisRelationshipsHelper(REDIS_HOST, REDIS_PORT);
 
     public static void main(String[] args) {
         Runtime.getRuntime().addShutdownHook(new Thread(neo4jHelper::close));
-        Runtime.getRuntime().addShutdownHook(new Thread(relationshipsCache::close));
         leaseTimer.scheduleAtFixedRate(Main::requeueStaleClaims, 0, JobLease.REAP_EVERY_MS, TimeUnit.MILLISECONDS);
 
         while (true) { // reconnect loop
@@ -240,11 +239,21 @@ public class Main {
             processJobStarted(privateId);
 
 
-            GrapeRankResult result;
+            IdGrapeRankResult result;
             try {
-                Run run = newRun();
-                result = run.named(observer,
-                        run.algorithm().graperankAllSteps(observer, params, designatedPubkeys, compromisedPubkeys));
+                List<String> pubkeys = new ArrayList<>(designatedPubkeys);
+                pubkeys.addAll(compromisedPubkeys);
+                pubkeys.add(observer);
+                Map<String, Integer> ids = postgresHelper.idsOf(pubkeys);
+                Integer observerId = ids.get(observer);
+                if (observerId == null) {
+                    System.err.println("Observer " + observer + " has no User id, marking FAILED: " + privateId);
+                    return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS,
+                            "The Observer is not in the graph"));
+                }
+                result = newRun().graperankAllSteps(observerId, params,
+                        idsOf(designatedPubkeys, ids, "designated"), idsOf(compromisedPubkeys, ids, "compromised"));
+                result.setObserver(observer);
             } catch (Exception e) {
                 System.err.println("Algorithm failed for privateId " + privateId + ", marking FAILED: " + e.getMessage());
                 e.printStackTrace();

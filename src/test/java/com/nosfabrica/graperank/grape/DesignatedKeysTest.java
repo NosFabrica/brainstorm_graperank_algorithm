@@ -1,7 +1,7 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyGraphDB;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.rank.ScoreCard;
@@ -61,8 +61,8 @@ class DesignatedKeysTest {
      * added regardless of the graph and must not turn that into a success. */
     @Test
     void doesNotMakeAnUnconnectedObserverSucceed() {
-        IGraphDB emptyGraph = observer -> Map.of(OBSERVER, new ReachableUser(0, 1.0, null, null));
-        IRelationshipsCache noEdges = new IRelationshipsCache() {
+        PubkeyGraphDB emptyGraph = observer -> Map.of(OBSERVER, new ReachableUser(0, 1.0, null, null));
+        PubkeyRelationshipsCache noEdges = new PubkeyRelationshipsCache() {
             @Override
             public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
                 return List.of();
@@ -79,7 +79,7 @@ class DesignatedKeysTest {
             }
         };
 
-        GrapeRankResult result = new GrapeRankAlgorithm(emptyGraph, noEdges)
+        GrapeRankResult result = new PubkeyRun(emptyGraph, noEdges)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, List.of(UNREACHED));
 
         assertFalse(result.isSuccess());
@@ -89,9 +89,9 @@ class DesignatedKeysTest {
      * (known only from `zaps_via:`) read and pinned. */
     @Test
     void readsTheObserversOwnDesignationsWhenTheWalkIsEmpty() {
-        IGraphDB noWalk = observer -> Map.of();
+        PubkeyGraphDB noWalk = observer -> Map.of();
         java.util.List<java.util.List<String>> asked = new java.util.ArrayList<>();
-        IRelationshipsCache signerOnly = new IRelationshipsCache() {
+        PubkeyRelationshipsCache signerOnly = new PubkeyRelationshipsCache() {
             @Override
             public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
                 return List.of();
@@ -114,7 +114,7 @@ class DesignatedKeysTest {
             }
         };
 
-        GrapeRankResult result = new GrapeRankAlgorithm(noWalk, signerOnly)
+        GrapeRankResult result = new PubkeyRun(noWalk, signerOnly)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, List.of());
 
         assertEquals(List.of(List.of(OBSERVER)), asked);

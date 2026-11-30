@@ -1,7 +1,7 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyGraphDB;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.rank.ScoreCard;
@@ -40,7 +40,7 @@ class Nip05PenaltyTest {
             Map<String, Set<String>> designations,
             List<String> designatedByObserver,
             Map<String, String> unreachedStatuses) {
-        IGraphDB graph = new IGraphDB() {
+        PubkeyGraphDB graph = new PubkeyGraphDB() {
             @Override
             public Map<String, ReachableUser> getReachableUsers(String observer) {
                 Map<String, ReachableUser> reachable = new HashMap<>();
@@ -62,7 +62,7 @@ class Nip05PenaltyTest {
                 return out;
             }
         };
-        IRelationshipsCache cache = new IRelationshipsCache() {
+        PubkeyRelationshipsCache cache = new PubkeyRelationshipsCache() {
             @Override
             public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
                 List<RelationshipInfo> out = new ArrayList<>();
@@ -89,7 +89,7 @@ class Nip05PenaltyTest {
                 return out;
             }
         };
-        return new GrapeRankAlgorithm(graph, cache)
+        return new PubkeyRun(graph, cache)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, designatedByObserver)
                 .getScorecards();
     }

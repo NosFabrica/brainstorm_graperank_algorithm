@@ -1,7 +1,7 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyGraphDB;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.exceptions.ErrorCode;
@@ -18,10 +18,12 @@ import java.util.List;
 import java.util.Set;
 
 /** Frozen copy of the pre-SoA GrapeRankAlgorithm (HashMap<String, ScoreCard> core). The SoA
- * implementation must match it exactly; see GrapeRankEquivalenceTest. */
+ * implementation must match it exactly; see GrapeRankEquivalenceTest. Sweeps users, and each
+ * ratee's raters of one kind, in [order]: the id implementation's User id order. */
 final class ReferenceGrapeRank {
-    private final IGraphDB db;
-    private final IRelationshipsCache relationshipsCache;
+    private final PubkeyGraphDB db;
+    private final PubkeyRelationshipsCache relationshipsCache;
+    private final java.util.Comparator<String> order;
 
     record Input(String rater, String ratee, double rating, double confidence) {
         String getRater() { return rater; }
@@ -32,9 +34,16 @@ final class ReferenceGrapeRank {
 
     record AlgorithmResult(Map<String, ScoreCard> getScorecards, int getRounds) {}
 
-    ReferenceGrapeRank(IGraphDB db, IRelationshipsCache relationshipsCache) {
+    ReferenceGrapeRank(PubkeyGraphDB db, PubkeyRelationshipsCache relationshipsCache, java.util.Comparator<String> order) {
         this.db = db;
         this.relationshipsCache = relationshipsCache;
+        this.order = order;
+    }
+
+    private List<RelationshipInfo> bySource(List<RelationshipInfo> relationships) {
+        List<RelationshipInfo> sorted = new ArrayList<>(relationships);
+        sorted.sort(java.util.Comparator.comparing(RelationshipInfo::getSource, order));
+        return sorted;
     }
 
     public static AlgorithmResult graperankAlgorithm(
@@ -180,7 +189,7 @@ final class ReferenceGrapeRank {
     }
 
     public Map<String, ScoreCard> initGrapeRankScorecards(List<String> relevantUsers, String observer, Map<String, Double> userDistanceMap) {
-        Map<String, ScoreCard> result = new HashMap<>();
+        Map<String, ScoreCard> result = new java.util.TreeMap<>(order);
 
         for (String user : relevantUsers) {
             if (!user.equals(observer)) {
@@ -306,14 +315,14 @@ final class ReferenceGrapeRank {
         for (List<String> usersBatch : chunked(relevantUsers, BATCH_SIZE)) {
 
             long batchStartTime = System.currentTimeMillis();
-            List<RelationshipInfo> incomingFollowRelationships = relationshipsCache.getIncomingFollowsBulk(
-                    usersBatch);
+            List<RelationshipInfo> incomingFollowRelationships = bySource(relationshipsCache.getIncomingFollowsBulk(
+                    usersBatch));
 
-            List<RelationshipInfo> incomingMuteRelationships = relationshipsCache.getIncomingMutesBulk(
-                    usersBatch);
+            List<RelationshipInfo> incomingMuteRelationships = bySource(relationshipsCache.getIncomingMutesBulk(
+                    usersBatch));
 
-            List<RelationshipInfo> incomingReportRelationships = relationshipsCache.getIncomingReportsBulk(
-                    usersBatch);
+            List<RelationshipInfo> incomingReportRelationships = bySource(relationshipsCache.getIncomingReportsBulk(
+                    usersBatch));
 
 
             long batchEndTime = System.currentTimeMillis();

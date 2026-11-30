@@ -22,12 +22,11 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * What the worker learns about an Observer's reach is the same whether the stored scores are
- * Neo4j properties or rows in the Scorecard database. Needs a Neo4j and a Postgres:
+ * What the worker reads by User id: the follow walk, stored scores, NIP-05 penalties and the
+ * relationships. Needs a Neo4j and a Postgres, whose test tables it truncates:
  *
  *   WORKER_IT=1 WORKER_IT_NEO4J=bolt://127.0.0.1:7699 WORKER_IT_NEO4J_PASSWORD=...
  *   WORKER_IT_PG_HOST=127.0.0.1 WORKER_IT_PG_PORT=54339 WORKER_IT_PG_PASSWORD=...
@@ -35,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The tables are created here as the server's migrations create them.
  */
 @EnabledIfEnvironmentVariable(named = "WORKER_IT", matches = "1")
-class StoredScoresEquivalenceTest {
+class ScorecardGraphDBTest {
 
     private static final String NEO4J = env("WORKER_IT_NEO4J", "bolt://127.0.0.1:7687");
     private static final String NEO4J_PASSWORD = env("WORKER_IT_NEO4J_PASSWORD", "testpassword");
@@ -66,8 +65,13 @@ class StoredScoresEquivalenceTest {
     private static final String NEW_OBSERVER = key('1');
 
     private static Driver driver;
-    private static Neo4jHelper properties;
+    private static Neo4jHelper graph;
     private static ScorecardGraphDB scorecards;
+    private static final Map<String, Integer> IDS = new HashMap<>();
+
+    private static int id(String pubkey) {
+        return IDS.get(pubkey);
+    }
 
     private static Connection postgres() throws Exception {
         return DriverManager.getConnection("jdbc:postgresql://" + PG_HOST + ":" + PG_PORT + "/" + PG_DB, PG_USER, PG_PASSWORD);
@@ -76,11 +80,10 @@ class StoredScoresEquivalenceTest {
     @BeforeAll
     static void seed() throws Exception {
         driver = GraphDatabase.driver(NEO4J, AuthTokens.basic("neo4j", NEO4J_PASSWORD));
-        properties = new Neo4jHelper(NEO4J, "neo4j", NEO4J_PASSWORD);
-        scorecards = new ScorecardGraphDB(properties,
+        graph = new Neo4jHelper(NEO4J, "neo4j", NEO4J_PASSWORD);
+        scorecards = new ScorecardGraphDB(graph,
                 new PostgresHelper(PG_HOST, PG_PORT, PG_DB, PG_USER, PG_PASSWORD));
-
-        Map<String, Integer> ids = new HashMap<>();
+        Map<String, Integer> ids = IDS;
         try (Connection connection = postgres(); Statement statement = connection.createStatement()) {
             statement.execute("CREATE SEQUENCE IF NOT EXISTS nostr_user_id_seq AS integer");
             statement.execute("CREATE TABLE IF NOT EXISTS nostr_user (id integer PRIMARY KEY DEFAULT nextval('nostr_user_id_seq'), pubkey text NOT NULL UNIQUE)");
@@ -118,18 +121,13 @@ class StoredScoresEquivalenceTest {
                 }
                 session.run("CREATE INDEX nostr_user_nip05_status IF NOT EXISTS FOR (u:NostrUser) ON (u.nip05_status)").consume();
                 session.run("CREATE (:NostrUser {pubkey: $pubkey})", Values.parameters("pubkey", NO_ID)).consume();
-                for (Object[] score : scores) {
-                    Map<String, Object> props = new HashMap<>();
-                    props.put("influence_" + OBSERVER, score[1]);
-                    props.put("hops_" + OBSERVER, score[2]);
-                    if (score[3] != null) props.put("trusted_followers_" + OBSERVER, score[3]);
-                    session.run("MATCH (n:NostrUser {pubkey: $pubkey}) SET n += $props",
-                            Values.parameters("pubkey", score[0], "props", props)).consume();
-                }
-                String[][] follows = {{OBSERVER, A}, {OBSERVER, B}, {A, C}, {C, OBSERVER}, {A, NO_ID}, {NEW_OBSERVER, A}};
-                for (String[] follow : follows) {
-                    session.run("MATCH (x:NostrUser {pubkey: $from}), (y:NostrUser {pubkey: $to}) CREATE (x)-[:FOLLOWS]->(y)",
-                            Values.parameters("from", follow[0], "to", follow[1])).consume();
+                String[][] edges = {{OBSERVER, "FOLLOWS", A}, {OBSERVER, "FOLLOWS", B}, {A, "FOLLOWS", C},
+                        {C, "FOLLOWS", OBSERVER}, {A, "FOLLOWS", NO_ID}, {NEW_OBSERVER, "FOLLOWS", A},
+                        {NO_ID, "FOLLOWS", B}, {C, "FOLLOWS", B}, {B, "MUTES", A}, {D, "REPORTS", A},
+                        {A, "DESIGNATES", E}, {A, "ZAPS_VIA", D}, {A, "DESIGNATES", NO_ID}};
+                for (String[] edge : edges) {
+                    session.run("MATCH (x:NostrUser {pubkey: $from}), (y:NostrUser {pubkey: $to}) CREATE (x)-[:" + edge[1] + "]->(y)",
+                            Values.parameters("from", edge[0], "to", edge[2])).consume();
                 }
                 String[][] statuses = {{A, "NOT_LISTED"}, {B, "VERIFIED"}, {E, "IMPERSONATION"}, {NO_ID, "NOT_LISTED"}};
                 for (String[] status : statuses) {
@@ -142,78 +140,68 @@ class StoredScoresEquivalenceTest {
 
     @AfterAll
     static void close() {
-        properties.close();
+        graph.close();
         driver.close();
     }
 
-    /** A reached user's status that is not penalised reads as none from the Scorecard path. */
-    private static Map<String, ReachableUser> penalisedOnly(Map<String, ReachableUser> users) {
-        Map<String, ReachableUser> out = new HashMap<>();
-        users.forEach((pubkey, user) -> out.put(pubkey, new ReachableUser(
-                user.hops(), user.storedInfluence(), user.storedHops(), user.storedTrustedFollowers(),
-                user.nip05Status() != null && Constants.PENALISED_NIP05_STATUSES.contains(user.nip05Status())
-                        ? user.nip05Status() : null)));
-        return out;
-    }
-
     @Test
-    void theFollowWalkAgrees() {
-        Map<String, ReachableUser> fromProperties = properties.getReachableUsers(OBSERVER);
-        Map<String, ReachableUser> fromScorecards = scorecards.getReachableUsers(OBSERVER);
-        assertEquals(penalisedOnly(fromProperties), fromScorecards);
+    void theFollowWalkGivesIdsHopsStoredScoresAndPenalties() {
+        Map<Integer, ReachableUser> reached = scorecards.getReachableUsers(id(OBSERVER));
 
-        assertEquals(java.util.Set.of(OBSERVER, A, B, C, NO_ID), fromScorecards.keySet());
-        assertEquals(new ReachableUser(1, 0.7512345678901234, 1L, 12L, "NOT_LISTED"), fromScorecards.get(A));
-        assertEquals(new ReachableUser(1, 0.05, 1L, 0L, null), fromScorecards.get(B));
-        assertEquals(new ReachableUser(2, 0.3, 2L, null, null), fromScorecards.get(C));
-        assertEquals(new ReachableUser(2, null, null, null, "NOT_LISTED"), fromScorecards.get(NO_ID));
-        assertEquals(new ReachableUser(0, 1.0, 0L, 3L, null), fromScorecards.get(OBSERVER));
+        assertEquals(java.util.Set.of(id(OBSERVER), id(A), id(B), id(C)), reached.keySet());
+        assertEquals(new ReachableUser(1, 0.7512345678901234, 1L, 12L, "NOT_LISTED"), reached.get(id(A)));
+        assertEquals(new ReachableUser(1, 0.05, 1L, 0L, null), reached.get(id(B)));
+        assertEquals(new ReachableUser(2, 0.3, 2L, null, null), reached.get(id(C)));
+        assertEquals(new ReachableUser(0, 1.0, 0L, 3L, null), reached.get(id(OBSERVER)));
     }
 
     @Test
     void anObserverWithNoRowsIsAFirstTimeObserver() {
-        Map<String, ReachableUser> fromProperties = properties.getReachableUsers(NEW_OBSERVER);
-        Map<String, ReachableUser> fromScorecards = scorecards.getReachableUsers(NEW_OBSERVER);
-        assertEquals(penalisedOnly(fromProperties), fromScorecards);
-        assertNull(fromScorecards.get(A).storedInfluence());
-        assertEquals(1, fromScorecards.get(A).hops());
+        Map<Integer, ReachableUser> reached = scorecards.getReachableUsers(id(NEW_OBSERVER));
+        assertNull(reached.get(id(A)).storedInfluence());
+        assertEquals(1, reached.get(id(A)).hops());
     }
 
     @Test
     void anObserverWithoutANodeReachesNobody() {
-        assertTrue(properties.getReachableUsers(key('9')).isEmpty());
-        assertTrue(scorecards.getReachableUsers(key('9')).isEmpty());
+        assertTrue(scorecards.getReachableUsers(2147483000).isEmpty());
     }
 
     @Test
-    void theUnreachedLookupAgrees() {
-        List<String> wanted = new ArrayList<>(List.of(D, E, B, key('9')));
-        Map<String, ReachableUser> fromProperties = properties.getUnreachedUsers(OBSERVER, wanted);
-        Map<String, ReachableUser> fromScorecards = scorecards.getUnreachedUsers(OBSERVER, wanted);
-        assertEquals(fromProperties, fromScorecards);
+    void theUnreachedLookupGivesStoredScoresAndPenalties() {
+        Map<Integer, ReachableUser> unreached = scorecards.getUnreachedUsers(id(OBSERVER),
+                List.of(id(D), id(E), id(B), 2147483000));
 
         int unreachable = (int) Constants.UNREACHABLE_HOPS;
-        assertEquals(new ReachableUser(unreachable, 0.2, 3L, 1L, null), fromScorecards.get(D));
-        assertEquals(new ReachableUser(unreachable, null, null, null, "IMPERSONATION"), fromScorecards.get(E));
-        assertEquals(java.util.Set.of(D, E, B), fromScorecards.keySet());
+        assertEquals(new ReachableUser(unreachable, 0.2, 3L, 1L, null), unreached.get(id(D)));
+        assertEquals(new ReachableUser(unreachable, null, null, null, "IMPERSONATION"), unreached.get(id(E)));
+        assertEquals(java.util.Set.of(id(D), id(E), id(B)), unreached.keySet());
     }
 
     @Test
-    void aGraphIdTheTableDoesNotKnowFailsTheRun() throws Exception {
-        try (Session session = driver.session()) {
-            session.run("MATCH (n:NostrUser {pubkey: $pubkey}) SET n.user_id = 2147483000",
-                    Values.parameters("pubkey", C)).consume();
-            assertThrows(IllegalStateException.class, () -> scorecards.getReachableUsers(OBSERVER));
-        } finally {
-            try (Connection connection = postgres(); Statement statement = connection.createStatement();
-                 var rows = statement.executeQuery("SELECT id FROM nostr_user WHERE pubkey = '" + C + "'")) {
-                rows.next();
-                int id = rows.getInt(1);
-                try (Session session = driver.session()) {
-                    session.run("MATCH (n:NostrUser {pubkey: $pubkey}) SET n.user_id = $id",
-                            Values.parameters("pubkey", C, "id", id)).consume();
-                }
-            }
+    void incomingRatersAreGroupedByRateeAndAscending() {
+        IncomingRelationships incoming = graph.incoming(new int[]{id(B), id(A)});
+        List<List<Integer>> follows = new ArrayList<>();
+        for (int[] pair : new int[][]{{id(A), id(OBSERVER)}, {id(A), id(NEW_OBSERVER)}, {id(B), id(OBSERVER)}, {id(B), id(C)}}) {
+            follows.add(List.of(pair[0], pair[1]));
         }
+        follows.sort(java.util.Comparator.<List<Integer>>comparingInt(p -> p.get(0)).thenComparingInt(p -> p.get(1)));
+        assertEquals(follows, pairs(incoming.follows()));
+        assertEquals(List.of(List.of(id(A), id(B))), pairs(incoming.mutes()));
+        assertEquals(List.of(List.of(id(A), id(D))), pairs(incoming.reports()));
+    }
+
+    @Test
+    void designationsAndZapSignersAreOneAscendingSet() {
+        Map<Integer, int[]> chosen = graph.designations(new int[]{id(A), id(B)});
+        assertEquals(java.util.Set.of(id(A)), chosen.keySet());
+        int[] expected = java.util.stream.IntStream.of(id(D), id(E)).sorted().toArray();
+        org.junit.jupiter.api.Assertions.assertArrayEquals(expected, chosen.get(id(A)));
+    }
+
+    private static List<List<Integer>> pairs(Edges edges) {
+        List<List<Integer>> out = new ArrayList<>();
+        for (int i = 0; i < edges.size(); i++) out.add(List.of(edges.ratee(i), edges.rater(i)));
+        return out;
     }
 }

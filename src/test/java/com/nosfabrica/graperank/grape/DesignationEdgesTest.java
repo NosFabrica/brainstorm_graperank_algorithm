@@ -1,7 +1,7 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyGraphDB;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.rank.ScoreCard;
@@ -33,14 +33,14 @@ class DesignationEdgesTest {
     /** OBSERVER follows FRIEND. `followsOfFriend` are FRIEND's follows, reached at 2 hops. */
     private static Map<String, ScoreCard> run(
             Map<String, Set<String>> designations, List<String> followsOfFriend) {
-        IGraphDB graph = observer -> {
+        PubkeyGraphDB graph = observer -> {
             Map<String, ReachableUser> reachable = new HashMap<>();
             reachable.put(OBSERVER, new ReachableUser(0, 1.0));
             reachable.put(FRIEND, new ReachableUser(1, null));
             for (String followed : followsOfFriend) reachable.put(followed, new ReachableUser(2, null));
             return reachable;
         };
-        IRelationshipsCache cache = new IRelationshipsCache() {
+        PubkeyRelationshipsCache cache = new PubkeyRelationshipsCache() {
             @Override
             public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
                 List<RelationshipInfo> out = new ArrayList<>();
@@ -70,7 +70,7 @@ class DesignationEdgesTest {
                 return out;
             }
         };
-        GrapeRankResult result = new GrapeRankAlgorithm(graph, cache)
+        GrapeRankResult result = new PubkeyRun(graph, cache)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, List.of());
         assertTrue(result.isSuccess(), "expected a successful run");
         return result.getScorecards();

@@ -3,21 +3,18 @@ package com.nosfabrica.graperank.grape;
 import com.nosfabrica.graperank.rank.ScoreCard;
 
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
-/** One GrapeRank run as int ids and primitive columns. Edges are CSR, grouped by ratee.
- *
- * Ids follow the iteration order of a HashMap keyed by the relevant users, which is the order
- * the String-keyed implementation swept in. The sweep updates in place, so that order is part
- * of the result. */
+/** One GrapeRank run as primitive columns. Row `i` is the user `userIds[i]`, ascending by User
+ * id; edges are CSR, grouped by ratee. The sweep updates in place, so the row order is part of
+ * the result. */
 final class ScoreGraph {
 
-    final String observer;
-    final String[] pubkeys;
-    final Map<String, Integer> idOf;
+    final int observer;
+    final int[] userIds;
+    /** Row of each User id up to the largest in the run, -1 for ids not in it. */
+    private final int[] rowOf;
 
     final double[] hops;
     final double[] averageScore;
@@ -33,18 +30,14 @@ final class ScoreGraph {
     double[] trustedReporters;
     double[] trustedMuters;
 
-    ScoreGraph(String observer, List<String> relevantUsers, Map<String, Double> userDistanceMap) {
+    /** [users]: the run's User ids, ascending, without repeats. */
+    ScoreGraph(int observer, int[] users, Map<Integer, Double> userDistanceMap) {
         this.observer = observer;
-        Map<String, Integer> ids = new HashMap<>();
-        for (String user : relevantUsers) ids.put(user, 0);
-        int n = ids.size();
-        pubkeys = new String[n];
-        int next = 0;
-        for (Map.Entry<String, Integer> entry : ids.entrySet()) {
-            pubkeys[next] = entry.getKey();
-            entry.setValue(next++);
-        }
-        idOf = ids;
+        userIds = users;
+        int n = users.length;
+        rowOf = new int[n == 0 ? 0 : users[n - 1] + 1];
+        Arrays.fill(rowOf, -1);
+        for (int i = 0; i < n; i++) rowOf[users[i]] = i;
 
         hops = new double[n];
         averageScore = new double[n];
@@ -55,20 +48,25 @@ final class ScoreGraph {
         factor = new double[n];
         Arrays.fill(factor, 1.0);
         for (int i = 0; i < n; i++) {
-            if (pubkeys[i].equals(observer)) {
+            if (users[i] == observer) {
                 averageScore[i] = 1.0;
                 input[i] = Double.POSITIVE_INFINITY;
                 confidence[i] = 1.0;
                 influence[i] = 1.0;
                 pinned[i] = true;
             } else {
-                hops[i] = userDistanceMap.getOrDefault(pubkeys[i], Constants.UNREACHABLE_HOPS);
+                hops[i] = userDistanceMap.getOrDefault(users[i], Constants.UNREACHABLE_HOPS);
             }
         }
     }
 
+    /** The row of a User id, -1 if the run does not score it. */
+    int row(int userId) {
+        return userId >= 0 && userId < rowOf.length ? rowOf[userId] : -1;
+    }
+
     int size() {
-        return pubkeys.length;
+        return userIds.length;
     }
 
     /** Seed a designated key at the fixed designated Influence; it is never recomputed. */
@@ -116,7 +114,7 @@ final class ScoreGraph {
 
         while (true) {
             boolean shouldBreak = true;
-            for (int i = 0; i < pubkeys.length; i++) {
+            for (int i = 0; i < userIds.length; i++) {
                 if (pinned[i]) continue;
 
                 double sumOfWeights = 0;
@@ -152,11 +150,11 @@ final class ScoreGraph {
      * last run. No stored value counts as 0, so a score is stored once it reaches `width`; at
      * or below `floor` nothing is held, so it is cleared. Pinned users keep their fixed value.
      * Returns how many were held. */
-    int holdInfluence(Map<String, Double> stored, double width, double floor) {
+    int holdInfluence(Map<Integer, Double> stored, double width, double floor) {
         int held = 0;
-        for (int i = 0; i < pubkeys.length; i++) {
+        for (int i = 0; i < userIds.length; i++) {
             if (pinned[i] || influence[i] <= floor) continue;
-            Double s = stored.get(pubkeys[i]);
+            Double s = stored.get(userIds[i]);
             double prev = s == null ? 0.0 : s;
             if (prev != influence[i] && Math.abs(influence[i] - prev) < width) {
                 influence[i] = prev;
@@ -174,7 +172,7 @@ final class ScoreGraph {
                 params.verifiedFollowersInfluenceCutoff(), params.verifiedFollowersInfluenceCutoff(),
                 params.verifiedMutersInfluenceCutoff(), params.verifiedReportersInfluenceCutoff(),
                 Double.POSITIVE_INFINITY};
-        int n = pubkeys.length;
+        int n = userIds.length;
         trustedFollowers = new double[n];
         trustedMuters = new double[n];
         trustedReporters = new double[n];
@@ -197,11 +195,12 @@ final class ScoreGraph {
         }
     }
 
-    /** Scorecards in id order, which is the String-keyed implementation's map order, so JSON is unchanged. */
-    Map<String, ScoreCard> toScorecards(double verifiedCutoff) {
-        Map<String, ScoreCard> result = new LinkedHashMap<>(pubkeys.length * 4 / 3 + 1);
-        for (int i = 0; i < pubkeys.length; i++) {
-            ScoreCard card = new ScoreCard(observer, pubkeys[i], hops[i]);
+    /** Scorecards by User id, ascending. They name no one: the result carries the Observer once. */
+    Map<Integer, ScoreCard> toScorecards(double verifiedCutoff) {
+        Map<Integer, ScoreCard> result = new LinkedHashMap<>(userIds.length * 4 / 3 + 1);
+        for (int i = 0; i < userIds.length; i++) {
+            ScoreCard card = new ScoreCard(null, null, hops[i]);
+            card.setContext(null);
             card.setAverageScore(averageScore[i]);
             card.setInput(input[i]);
             card.setConfidence(confidence[i]);
@@ -210,7 +209,7 @@ final class ScoreGraph {
             card.setTrustedFollowers(trustedFollowers[i]);
             card.setTrustedReporters(trustedReporters[i]);
             card.setTrustedMuters(trustedMuters[i]);
-            result.put(pubkeys[i], card);
+            result.put(userIds[i], card);
         }
         return result;
     }

@@ -1,6 +1,6 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.rank.ScoreCard;
@@ -47,7 +47,7 @@ class InfluenceDeadZoneTest {
     }
 
     private static GrapeRankResult run(Map<String, ReachableUser> stored, double followersCutoff) {
-        return new GrapeRankAlgorithm(observer -> stored, new Follows()).graperankAllSteps(OBSERVER, params(followersCutoff));
+        return new PubkeyRun(observer -> stored, new Follows()).graperankAllSteps(OBSERVER, params(followersCutoff));
     }
 
     private static Map<String, ReachableUser> unscored() {
@@ -100,12 +100,13 @@ class InfluenceDeadZoneTest {
 
     /** RATER's Influence after holding `computed` against `stored` (null = nothing stored). */
     private static double held(Double stored, double computed) {
-        ScoreGraph graph = new ScoreGraph(OBSERVER, List.of(OBSERVER, RATER), Map.of());
-        graph.influence[graph.idOf.get(RATER)] = computed;
-        Map<String, Double> storedInfluence = new HashMap<>();
-        storedInfluence.put(RATER, stored);
+        int observer = 0, rater = 1;
+        ScoreGraph graph = new ScoreGraph(observer, new int[]{observer, rater}, Map.of());
+        graph.influence[graph.row(rater)] = computed;
+        Map<Integer, Double> storedInfluence = new HashMap<>();
+        storedInfluence.put(rater, stored);
         graph.holdInfluence(storedInfluence, Constants.INFLUENCE_DEAD_ZONE, Constants.PERSIST_FLOOR);
-        return graph.influence[graph.idOf.get(RATER)];
+        return graph.influence[graph.row(rater)];
     }
 
     @Test
@@ -135,7 +136,7 @@ class InfluenceDeadZoneTest {
         for (String b : bs) reach.put(b, new ReachableUser(2, null, null, null));
         reach.put("tail", new ReachableUser(3, tailStored, tailStored == null ? null : 3L,
                 tailStored == null ? null : 0L));
-        IRelationshipsCache chain = new IRelationshipsCache() {
+        PubkeyRelationshipsCache chain = new PubkeyRelationshipsCache() {
             @Override
             public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
                 List<RelationshipInfo> out = new ArrayList<>();
@@ -157,7 +158,7 @@ class InfluenceDeadZoneTest {
                 return List.of();
             }
         };
-        return new GrapeRankAlgorithm(observer -> reach, chain).graperankAllSteps(OBSERVER);
+        return new PubkeyRun(observer -> reach, chain).graperankAllSteps(OBSERVER);
     }
 
     @Test
@@ -193,7 +194,7 @@ class InfluenceDeadZoneTest {
         assertThrows(IllegalStateException.class, () -> Constants.influenceDeadZone("0.01"));
     }
 
-    private static final class Follows implements IRelationshipsCache {
+    private static final class Follows implements PubkeyRelationshipsCache {
         @Override
         public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
             List<RelationshipInfo> out = new ArrayList<>();

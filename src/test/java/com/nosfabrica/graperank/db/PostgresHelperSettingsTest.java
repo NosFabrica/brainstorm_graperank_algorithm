@@ -8,7 +8,6 @@ import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,13 +26,12 @@ class PostgresHelperSettingsTest {
     }
 
     @Test
-    void offByDefaultAndWhenFalse() {
-        assertNull(PostgresHelper.fromEnv(Map.of()));
-        assertNull(PostgresHelper.fromEnv(Map.of("SCORES_IN_POSTGRES", "false")));
-        // Database settings alone (the chart passes the host before the cutover) change nothing.
+    void offStopsTheWorker() {
+        assertThrows(IllegalStateException.class, () -> PostgresHelper.fromEnv(Map.of()));
+        assertThrows(IllegalStateException.class, () -> PostgresHelper.fromEnv(Map.of("SCORES_IN_POSTGRES", "false")));
         Map<String, String> env = complete();
         env.remove("SCORES_IN_POSTGRES");
-        assertNull(PostgresHelper.fromEnv(env));
+        assertThrows(IllegalStateException.class, () -> PostgresHelper.fromEnv(env));
     }
 
     @Test
