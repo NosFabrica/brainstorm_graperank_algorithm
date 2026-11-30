@@ -10,18 +10,18 @@ import com.nosfabrica.graperank.db.WorkerGraph;
 import com.nosfabrica.graperank.exceptions.ErrorCode;
 import com.nosfabrica.graperank.rank.ScoreCard;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletionService;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -202,6 +202,15 @@ public class GrapeRankAlgorithm {
     private static final int BATCH_SIZE = 1000;
     private record TimedFetch(IncomingRelationships incoming, long fetchMillis) {}
 
+    private static <T> Future<T> take(CompletionService<T> done) {
+        try {
+            return done.take();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while fetching relationships", e);
+        }
+    }
+
     private static <T> T await(Future<T> future) {
         try {
             return future.get();
@@ -315,24 +324,28 @@ public class GrapeRankAlgorithm {
         long fetchMillis = 0;
         long waitMillis = 0;
         long edgeCount = 0;
-        // Each ratee is in exactly one batch, so batch order doesn't affect the CSR rows.
+        // Each ratee is in exactly one batch, so batches are taken as they finish: the CSR rows
+        // come out the same. Twice the threads in flight, so no thread waits on a slow batch.
         List<int[]> batches = chunked(relevantUsers, BATCH_SIZE);
         ExecutorService fetchers = Executors.newFixedThreadPool(parallelism, daemonThreads());
         try {
-            Deque<Future<TimedFetch>> inFlight = new ArrayDeque<>();
+            CompletionService<TimedFetch> done = new ExecutorCompletionService<>(fetchers);
             int next = 0;
+            int inFlight = 0;
             for (int iteration = 0; iteration < batches.size(); iteration++) {
-                while (next < batches.size() && inFlight.size() < parallelism) {
+                while (next < batches.size() && inFlight < 2 * parallelism) {
                     int[] batch = batches.get(next++);
-                    inFlight.add(fetchers.submit(() -> {
+                    done.submit(() -> {
                         long start = System.currentTimeMillis();
                         IncomingRelationships fetched = this.graph.incoming(batch);
                         return new TimedFetch(fetched, System.currentTimeMillis() - start);
-                    }));
+                    });
+                    inFlight++;
                 }
 
                 long waitStart = System.currentTimeMillis();
-                TimedFetch timed = await(inFlight.removeFirst());
+                TimedFetch timed = await(take(done));
+                inFlight--;
                 waitMillis += System.currentTimeMillis() - waitStart;
                 fetchMillis += timed.fetchMillis();
                 IncomingRelationships incoming = timed.incoming();

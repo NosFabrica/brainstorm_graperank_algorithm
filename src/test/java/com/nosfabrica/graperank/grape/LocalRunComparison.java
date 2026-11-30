@@ -27,7 +27,7 @@ class LocalRunComparison {
         try (Neo4jHelper graph = new Neo4jHelper(System.getenv("COMPARE_NEO4J"), "neo4j", System.getenv("COMPARE_NEO4J_PASSWORD"))) {
             int observerId = postgres.idsOf(List.of(observer)).get(observer);
             Map<Integer, StoredScore> stored = postgres.scoresOf(observerId);
-            for (int pass = 1; pass <= 2; pass++) {
+            for (int pass = 1; pass <= Integer.parseInt(System.getenv().getOrDefault("COMPARE_PASSES", "2")); pass++) {
                 IdGrapeRankResult result = new GrapeRankAlgorithm(new Neo4jWorkerGraph(graph, 8), postgres).graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
                 int compared = 0, differ = 0, differ001 = 0, hopsDiffer = 0, notStored = 0;
                 double max = 0;
