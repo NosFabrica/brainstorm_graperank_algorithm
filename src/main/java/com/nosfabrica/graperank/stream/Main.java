@@ -4,9 +4,9 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nosfabrica.graperank.db.Neo4jHelper;
-import com.nosfabrica.graperank.db.Neo4jRelationshipsCache;
+import com.nosfabrica.graperank.db.Neo4jWorkerGraph;
 import com.nosfabrica.graperank.db.PostgresHelper;
-import com.nosfabrica.graperank.db.ScorecardGraphDB;
+import com.nosfabrica.graperank.db.WorkerGraph;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import java.util.ArrayList;
@@ -61,9 +61,10 @@ public class Main {
     private static final int NEO4J_GATHER_SESSIONS =
             Integer.parseInt(System.getenv().getOrDefault("NEO4J_GATHER_SESSIONS", "8").trim());
 
-    private static GrapeRankAlgorithm newRun() {
-        return new GrapeRankAlgorithm(new ScorecardGraphDB(neo4jHelper, postgresHelper),
-                new Neo4jRelationshipsCache(neo4jHelper, NEO4J_GATHER_SESSIONS));
+    /** The graph a run reads (see {@link GraphChoice}); no snapshot exists yet. */
+    static WorkerGraph openGraph(String requested) {
+        GraphChoice.resolve(requested, false);
+        return new Neo4jWorkerGraph(neo4jHelper, NEO4J_GATHER_SESSIONS);
     }
 
     /** The User ids of [pubkeys]; those without one are left out and counted in the log. */
@@ -236,11 +237,19 @@ public class Main {
                     + " (" + designatedPubkeys.size() + " designated keys, "
                     + compromisedPubkeys.size() + " compromised keys)");
 
+            WorkerGraph graph;
+            try {
+                graph = openGraph(RequestFields.text(parsed, "worker_graph"));
+            } catch (IllegalArgumentException e) {
+                System.err.println("Refusing privateId " + privateId + ": " + e.getMessage());
+                return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.MALFORMED_PARAMS, e.getMessage()));
+            }
+
             processJobStarted(privateId);
 
 
             IdGrapeRankResult result;
-            try {
+            try (graph) {
                 List<String> pubkeys = new ArrayList<>(designatedPubkeys);
                 pubkeys.addAll(compromisedPubkeys);
                 pubkeys.add(observer);
@@ -251,7 +260,7 @@ public class Main {
                     return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS,
                             "The Observer is not in the graph"));
                 }
-                result = newRun().graperankAllSteps(observerId, params,
+                result = new GrapeRankAlgorithm(graph, postgresHelper).graperankAllSteps(observerId, params,
                         idsOf(designatedPubkeys, ids, "designated"), idsOf(compromisedPubkeys, ids, "compromised"));
                 result.setObserver(observer);
             } catch (Exception e) {

@@ -42,4 +42,11 @@ class RequestFieldsTest {
         assertFalse(RequestFields.observerIsCompromised("obs", List.of("x")));
         assertFalse(RequestFields.observerIsCompromised("obs", List.of()));
     }
+
+    @Test
+    void anOptionalTextFieldIsNullWhenAbsent() throws Exception {
+        assertEquals(null, RequestFields.text(request("{}"), "worker_graph"));
+        assertEquals(null, RequestFields.text(request("{\"worker_graph\": null}"), "worker_graph"));
+        assertEquals("snapshot", RequestFields.text(request("{\"worker_graph\": \"snapshot\"}"), "worker_graph"));
+    }
 }

@@ -1,10 +1,12 @@
 package com.nosfabrica.graperank.grape;
 
 import com.nosfabrica.graperank.db.Edges;
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
 import com.nosfabrica.graperank.db.IncomingRelationships;
 import com.nosfabrica.graperank.db.ReachableUser;
+import com.nosfabrica.graperank.db.StoredScore;
+import com.nosfabrica.graperank.db.StoredScores;
+import com.nosfabrica.graperank.db.Walk;
+import com.nosfabrica.graperank.db.WorkerGraph;
 import com.nosfabrica.graperank.exceptions.ErrorCode;
 import com.nosfabrica.graperank.rank.ScoreCard;
 
@@ -26,14 +28,55 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** One Observer's run, every user by User id. */
+/** One Observer's run, every user by User id: the graph from a {@link WorkerGraph}, the last
+ * run's Scorecards from {@link StoredScores}. */
 public class GrapeRankAlgorithm {
-    private final IGraphDB db;
-    private final IRelationshipsCache relationshipsCache;
+    private final WorkerGraph graph;
+    private final StoredScores scores;
 
-    public GrapeRankAlgorithm(IGraphDB db, IRelationshipsCache relationshipsCache) {
-        this.db = db;
-        this.relationshipsCache = relationshipsCache;
+    public GrapeRankAlgorithm(WorkerGraph graph, StoredScores scores) {
+        this.graph = graph;
+        this.scores = scores;
+    }
+
+    private static ReachableUser reachableUser(int hops, StoredScore score, String nip05Status) {
+        if (score == null) return new ReachableUser(hops, null, null, null, nip05Status);
+        return new ReachableUser(hops, score.influence(), score.hops(), score.trustedFollowers(), nip05Status);
+    }
+
+    /** Everyone the Observer reaches by follows, plus the Observer, with what the last run stored
+     * and any penalised NIP-05 status; empty when the Observer reaches nobody. */
+    private Map<Integer, ReachableUser> reachable(int observer) {
+        Map<Integer, ReachableUser> result = new HashMap<>();
+        Walk walk = graph.walk(observer);
+        if (walk.withoutId() > 0) System.out.println("Follow walk: " + walk.withoutId() + " reached nodes without a user_id left out");
+        if (walk.ids().length == 0) return result;
+        int[] users = Arrays.copyOf(walk.ids(), walk.ids().length + 1);
+        users[walk.ids().length] = observer;
+        Map<Integer, String> penalised = graph.penalisedNip05Of(users);
+        Map<Integer, StoredScore> stored = scores.scoresOf(observer);
+        result.put(observer, reachableUser(0, stored.get(observer), penalised.get(observer)));
+        for (int i = 0; i < walk.ids().length; i++) {
+            int id = walk.ids()[i];
+            result.put(id, reachableUser(walk.hops()[i], stored.get(id), penalised.get(id)));
+        }
+        return result;
+    }
+
+    /** For [ids] the walk did not reach: what the last run stored and a penalised NIP-05 status,
+     * at hops `UNREACHABLE_HOPS`. Users with neither are absent. */
+    private Map<Integer, ReachableUser> unreached(int observer, List<Integer> ids) {
+        Map<Integer, ReachableUser> result = new HashMap<>();
+        if (ids.isEmpty()) return result;
+        Map<Integer, StoredScore> stored = scores.scoresFor(observer, ids);
+        Map<Integer, String> penalised = graph.penalisedNip05Of(ids.stream().mapToInt(Integer::intValue).toArray());
+        int unreachable = (int) Constants.UNREACHABLE_HOPS;
+        for (Integer id : ids) {
+            if (stored.containsKey(id) || penalised.containsKey(id)) {
+                result.put(id, reachableUser(unreachable, stored.get(id), penalised.get(id)));
+            }
+        }
+        return result;
     }
 
     public static double convertInputToConfidence(double input, double rigor) {
@@ -87,7 +130,7 @@ public class GrapeRankAlgorithm {
         try {
             List<Future<Map<Integer, int[]>>> batches = new ArrayList<>();
             for (int[] batch : chunked(designators, BATCH_SIZE)) {
-                batches.add(fetchers.submit(() -> relationshipsCache.getDesignationsBulk(batch)));
+                batches.add(fetchers.submit(() -> graph.designations(batch)));
             }
             for (Future<Map<Integer, int[]>> batch : batches) designations.putAll(await(batch));
         } finally {
@@ -103,7 +146,7 @@ public class GrapeRankAlgorithm {
         for (int id : relevantUsers) if (!reachable.containsKey(id)) unreached.add(id);
         Map<Integer, ReachableUser> stored = new HashMap<>(reachable);
         for (int from = 0; from < unreached.size(); from += BATCH_SIZE) {
-            stored.putAll(db.getUnreachedUsers(observer, unreached.subList(from, Math.min(from + BATCH_SIZE, unreached.size()))));
+            stored.putAll(unreached(observer, unreached.subList(from, Math.min(from + BATCH_SIZE, unreached.size()))));
         }
         return stored;
     }
@@ -210,7 +253,7 @@ public class GrapeRankAlgorithm {
         long startTime = System.currentTimeMillis();
 
         long reachStartTime = System.currentTimeMillis();
-        Map<Integer, ReachableUser> reachable = db.getReachableUsers(observer);
+        Map<Integer, ReachableUser> reachable = reachable(observer);
         Map<Integer, Double> storedInfluence = new HashMap<>();
         Map<Integer, Double> userDistanceMap = new HashMap<>();
         for (Map.Entry<Integer, ReachableUser> entry : reachable.entrySet()) {
@@ -220,13 +263,13 @@ public class GrapeRankAlgorithm {
             }
         }
         int[] designators = reachable.keySet().stream().mapToInt(Integer::intValue).sorted().toArray();
-        System.out.println("TIMING reachable-users fetch took "
+        System.out.println("TIMING reachable-users fetch (graph=" + graph.type() + ") took "
                 + (System.currentTimeMillis() - reachStartTime) / 1000.0
                 + " seconds (" + designators.length + " reachable users, "
                 + userDistanceMap.size() + " within " + Constants.MAX_HOPS + " hops)");
 
         long designationStartTime = System.currentTimeMillis();
-        int parallelism = relationshipsCache.maxConcurrentFetches();
+        int parallelism = graph.parallelism();
         // The Observer's own are read even when the follow walk returned nothing (no follows yet):
         // a zap signer is known only from the graph.
         int[] designationsToRead = designators;
@@ -283,7 +326,7 @@ public class GrapeRankAlgorithm {
                     int[] batch = batches.get(next++);
                     inFlight.add(fetchers.submit(() -> {
                         long start = System.currentTimeMillis();
-                        IncomingRelationships fetched = relationshipsCache.getIncomingBulk(batch);
+                        IncomingRelationships fetched = this.graph.incoming(batch);
                         return new TimedFetch(fetched, System.currentTimeMillis() - start);
                     }));
                 }
@@ -308,7 +351,7 @@ public class GrapeRankAlgorithm {
         ScoreGraph.Csr ratingsByUser = ratings.toCsr(n);
 
         long gatherMillis = System.currentTimeMillis() - gatherStartTime;
-        System.out.println("TIMING relationship gather took " + gatherMillis / 1000.0
+        System.out.println("TIMING relationship gather (graph=" + this.graph.type() + ") took " + gatherMillis / 1000.0
                 + " seconds (fetch " + fetchMillis / 1000.0
                 + "s summed over " + parallelism + " threads, waited " + waitMillis / 1000.0
                 + "s, build " + (gatherMillis - waitMillis) / 1000.0

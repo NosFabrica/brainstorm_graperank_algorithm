@@ -10,7 +10,6 @@ import org.neo4j.driver.Value;
 import org.neo4j.driver.Values;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,10 +32,6 @@ public class Neo4jHelper implements AutoCloseable {
     @Override
     public void close() {
         driver.close();
-    }
-
-    /** Users the follow walk reached and their distance. `withoutId` counts reached nodes left out. */
-    public record Walk(int[] ids, int[] hops, int withoutId) {
     }
 
     /** One pruning BFS from the Observer. Group on the node, not on its properties: grouping on
@@ -64,20 +59,9 @@ public class Neo4jHelper implements AutoCloseable {
     public Map<Integer, String> penalisedNip05() {
         String query = "MATCH (u:NostrUser) WHERE u.nip05_status IN $penalised AND u.user_id IS NOT NULL " +
                 "RETURN u.user_id AS id, u.nip05_status AS status";
-        return statuses(query, Values.parameters("penalised", PENALISED));
-    }
-
-    /** The penalised NIP-05 status of each of [ids] that has one. */
-    public Map<Integer, String> penalisedNip05Of(Collection<Integer> ids) {
-        String query = "UNWIND $ids AS id MATCH (u:NostrUser {user_id: id}) WHERE u.nip05_status IN $penalised " +
-                "RETURN id, u.nip05_status AS status";
-        return statuses(query, Values.parameters("ids", List.copyOf(ids), "penalised", PENALISED));
-    }
-
-    private Map<Integer, String> statuses(String query, Value parameters) {
         Map<Integer, String> statuses = new HashMap<>();
         try (Session session = driver.session()) {
-            for (Record record : session.executeRead(tx -> tx.run(query, parameters).list())) {
+            for (Record record : session.executeRead(tx -> tx.run(query, Values.parameters("penalised", PENALISED)).list())) {
                 statuses.put(record.get("id").asInt(), record.get("status").asString());
             }
         }

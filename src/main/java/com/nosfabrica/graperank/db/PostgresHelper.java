@@ -18,7 +18,7 @@ import java.util.Properties;
  * (`scorecard`). A run turns its request's pubkeys into ids here, then reads by id.
  * One short-lived connection per call: a run makes a handful of them.
  */
-public class PostgresHelper {
+public class PostgresHelper implements StoredScores {
 
     /** Ids per `= ANY(?)`: one array parameter, kept to a few hundred kilobytes. */
     static final int ID_BATCH = 50_000;
@@ -70,6 +70,7 @@ public class PostgresHelper {
     }
 
     /** Every Scorecard the Observer has stored, by Observee id; none for a first-time Observer. */
+    @Override
     public Map<Integer, StoredScore> scoresOf(int observer) {
         Map<Integer, StoredScore> scores = new HashMap<>();
         try (Connection connection = connect();
@@ -87,6 +88,7 @@ public class PostgresHelper {
     }
 
     /** The Observer's stored Scorecards for [observees]; those with none are absent. */
+    @Override
     public Map<Integer, StoredScore> scoresFor(int observer, Collection<Integer> observees) {
         Map<Integer, StoredScore> scores = new HashMap<>();
         if (observees.isEmpty()) return scores;

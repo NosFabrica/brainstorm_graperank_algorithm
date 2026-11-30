@@ -1,9 +1,8 @@
 package com.nosfabrica.graperank.grape;
 
 import com.nosfabrica.graperank.db.Neo4jHelper;
-import com.nosfabrica.graperank.db.Neo4jRelationshipsCache;
 import com.nosfabrica.graperank.db.PostgresHelper;
-import com.nosfabrica.graperank.db.ScorecardGraphDB;
+import com.nosfabrica.graperank.db.Neo4jWorkerGraph;
 import com.nosfabrica.graperank.db.StoredScore;
 import com.nosfabrica.graperank.rank.ScoreCard;
 import org.junit.jupiter.api.Test;
@@ -29,8 +28,7 @@ class LocalRunComparison {
             int observerId = postgres.idsOf(List.of(observer)).get(observer);
             Map<Integer, StoredScore> stored = postgres.scoresOf(observerId);
             for (int pass = 1; pass <= 2; pass++) {
-                IdGrapeRankResult result = new GrapeRankAlgorithm(new ScorecardGraphDB(graph, postgres),
-                        new Neo4jRelationshipsCache(graph, 8)).graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
+                IdGrapeRankResult result = new GrapeRankAlgorithm(new Neo4jWorkerGraph(graph, 8), postgres).graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
                 int compared = 0, differ = 0, differ001 = 0, hopsDiffer = 0, notStored = 0;
                 double max = 0;
                 for (Map.Entry<Integer, ScoreCard> entry : result.getScorecardsById().entrySet()) {

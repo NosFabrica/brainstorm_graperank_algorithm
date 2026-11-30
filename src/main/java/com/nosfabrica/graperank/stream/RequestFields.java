@@ -36,6 +36,12 @@ final class RequestFields {
         return pubkeys;
     }
 
+    /** An optional text field; absent or null is null. */
+    static String text(JsonNode request, String field) {
+        JsonNode node = request.get(field);
+        return node == null || node.isNull() ? null : node.asText();
+    }
+
     /** True when the Observer's own key is on the compromised list: the run is refused. */
     static boolean observerIsCompromised(String observer, List<String> compromisedPubkeys) {
         return compromisedPubkeys.contains(observer);

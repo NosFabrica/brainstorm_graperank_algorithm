@@ -1,14 +1,16 @@
 package com.nosfabrica.graperank.grape;
 
 import com.nosfabrica.graperank.db.Edges;
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
 import com.nosfabrica.graperank.db.IncomingRelationships;
 import com.nosfabrica.graperank.db.PubkeyGraphDB;
 import com.nosfabrica.graperank.db.PubkeyIncoming;
 import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
+import com.nosfabrica.graperank.db.StoredScore;
+import com.nosfabrica.graperank.db.StoredScores;
+import com.nosfabrica.graperank.db.Walk;
+import com.nosfabrica.graperank.db.WorkerGraph;
 import com.nosfabrica.graperank.exceptions.UnknownRelationshipException;
 import com.nosfabrica.graperank.rank.ScoreCard;
 
@@ -70,7 +72,8 @@ final class PubkeyRun {
     GrapeRankResult graperankAllSteps(String observer, GrapeRankParams params, Collection<String> designated,
                                       Collection<String> compromised) {
         int observerId = idOf(observer);
-        IdGrapeRankResult result = new GrapeRankAlgorithm(new Graph(), new Cache())
+        Graph graph = new Graph(observer);
+        IdGrapeRankResult result = new GrapeRankAlgorithm(graph, graph)
                 .graperankAllSteps(observerId, params, idsOf(designated), idsOf(compromised));
         Map<String, ScoreCard> cards = new LinkedHashMap<>();
         result.getScorecardsById().forEach((id, card) -> {
@@ -101,34 +104,87 @@ final class PubkeyRun {
         return out;
     }
 
-    private Map<Integer, ReachableUser> byId(Map<String, ReachableUser> users) {
-        Map<Integer, ReachableUser> out = new HashMap<>();
-        new TreeMap<>(users).forEach((pubkey, user) -> out.put(idOf(pubkey), user));
-        return out;
-    }
+    /** The fixture as the graph and the stored scores: what it says of each user, asked once. */
+    private final class Graph implements WorkerGraph, StoredScores {
+        private final String observer;
+        private final Map<String, ReachableUser> known = new HashMap<>();
 
-    private final class Graph implements IGraphDB {
-        @Override
-        public Map<Integer, ReachableUser> getReachableUsers(int observer) {
-            return byId(graph.getReachableUsers(pubkeyOf(observer)));
+        Graph(String observer) {
+            this.observer = observer;
         }
 
         @Override
-        public Map<Integer, ReachableUser> getUnreachedUsers(int observer, Collection<Integer> unreached) {
-            List<String> keys = new ArrayList<>();
-            for (int id : unreached) keys.add(pubkeyOf(id));
-            return byId(graph.getUnreachedUsers(pubkeyOf(observer), keys));
+        public String type() {
+            return "fixture";
         }
-    }
 
-    private final class Cache implements IRelationshipsCache {
         @Override
-        public int maxConcurrentFetches() {
+        public Walk walk(int observerId) {
+            Map<String, ReachableUser> reached = new TreeMap<>(graph.getReachableUsers(pubkeyOf(observerId)));
+            known.putAll(reached);
+            reached.remove(observer);
+            int[] ids = new int[reached.size()];
+            int[] hops = new int[reached.size()];
+            int i = 0;
+            for (Map.Entry<String, ReachableUser> entry : reached.entrySet()) {
+                ids[i] = idOf(entry.getKey());
+                hops[i++] = entry.getValue().hops();
+            }
+            return new Walk(ids, hops, 0);
+        }
+
+        private synchronized ReachableUser user(int id) {
+            String pubkey = pubkeyOf(id);
+            if (!known.containsKey(pubkey)) {
+                Map<String, ReachableUser> unreached = graph.getUnreachedUsers(observer, List.of(pubkey));
+                known.put(pubkey, unreached == null ? null : unreached.get(pubkey));
+            }
+            return known.get(pubkey);
+        }
+
+        @Override
+        public Map<Integer, String> penalisedNip05Of(int[] ids) {
+            Map<Integer, String> out = new HashMap<>();
+            for (int id : ids) {
+                ReachableUser user = user(id);
+                if (user != null && user.nip05Status() != null) out.put(id, user.nip05Status());
+            }
+            return out;
+        }
+
+        @Override
+        public Map<Integer, StoredScore> scoresOf(int observerId) {
+            Map<Integer, StoredScore> out = new HashMap<>();
+            known.forEach((pubkey, user) -> {
+                StoredScore score = stored(user);
+                if (score != null) out.put(idOf(pubkey), score);
+            });
+            return out;
+        }
+
+        @Override
+        public Map<Integer, StoredScore> scoresFor(int observerId, Collection<Integer> observees) {
+            Map<Integer, StoredScore> out = new HashMap<>();
+            for (int id : observees) {
+                StoredScore score = stored(user(id));
+                if (score != null) out.put(id, score);
+            }
+            return out;
+        }
+
+        private static StoredScore stored(ReachableUser user) {
+            if (user == null || (user.storedInfluence() == null && user.storedHops() == null
+                    && user.storedTrustedFollowers() == null)) return null;
+            return new StoredScore(user.storedInfluence(), user.storedHops(), user.storedTrustedFollowers());
+        }
+
+        @Override
+        public int parallelism() {
             return cache.maxConcurrentFetches();
         }
 
         @Override
-        public IncomingRelationships getIncomingBulk(int[] ratees) {
+        public IncomingRelationships incoming(int[] ratees) {
             List<String> keys = new ArrayList<>();
             for (int id : ratees) keys.add(pubkeyOf(id));
             PubkeyIncoming incoming = cache.getIncomingBulk(keys);
@@ -152,7 +208,7 @@ final class PubkeyRun {
         }
 
         @Override
-        public Map<Integer, int[]> getDesignationsBulk(int[] designators) {
+        public Map<Integer, int[]> designations(int[] designators) {
             List<String> keys = new ArrayList<>();
             for (int id : designators) keys.add(pubkeyOf(id));
             Map<Integer, int[]> out = new HashMap<>();
