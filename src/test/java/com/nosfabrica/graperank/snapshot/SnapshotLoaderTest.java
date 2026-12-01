@@ -92,6 +92,17 @@ class SnapshotLoaderTest {
     }
 
     @Test
+    void usersAddedAfterTheIdSpaceWasFixedAreLeftOut() throws Exception {
+        GraphArrays expected = SnapshotFileTest.arrays(4, Map.of(
+                Section.FOLLOWERS, Map.of(0, new int[]{1, 3}, 1, new int[]{0, 3}, 2, new int[]{0}),
+                Section.MUTERS, Map.of(1, new int[]{2}),
+                Section.REPORTERS, Map.of(0, new int[]{2}),
+                Section.DESIGNATED, Map.of(0, new int[]{2})
+        ), Map.of(2, "IMPERSONATION", 3, "NOT_LISTED"));
+        assertSame(expected, new SnapshotLoader(driver, 2, 3).load(4));
+    }
+
+    @Test
     void theFileHoldsWhatNeo4jHolds() throws Exception {
         GraphArrays loaded = new SnapshotLoader(driver, 2, 3).load();
         Path file = dir.resolve("graph.bin");

@@ -17,7 +17,7 @@ import java.util.concurrent.Future;
 /**
  * Reads the whole graph from Neo4j into {@link GraphArrays}: id ranges over several sessions,
  * found through the `user_id` constraint. Nodes without a `user_id`, and edges to or from them,
- * are left out and counted.
+ * are left out and counted. So are users added after the load began: the id space is fixed first.
  */
 public final class SnapshotLoader {
 
@@ -27,11 +27,11 @@ public final class SnapshotLoader {
 
     private static final String RANGE_QUERY =
             "MATCH (u:NostrUser) WHERE u.user_id >= $lo AND u.user_id < $hi RETURN u.user_id AS id, "
-                    + "[(s:NostrUser)-[:FOLLOWS]->(u) WHERE s.user_id IS NOT NULL | s.user_id] AS c0, "
-                    + "[(s:NostrUser)-[:MUTES]->(u) WHERE s.user_id IS NOT NULL | s.user_id] AS c1, "
-                    + "[(s:NostrUser)-[:REPORTS]->(u) WHERE s.user_id IS NOT NULL | s.user_id] AS c2, "
-                    + "[(u)-[:DESIGNATES]->(d:NostrUser) WHERE d.user_id IS NOT NULL | d.user_id] AS c3, "
-                    + "[(u)-[:ZAPS_VIA]->(z:NostrUser) WHERE z.user_id IS NOT NULL | z.user_id] AS c4, "
+                    + "[(s:NostrUser)-[:FOLLOWS]->(u) WHERE s.user_id < $users | s.user_id] AS c0, "
+                    + "[(s:NostrUser)-[:MUTES]->(u) WHERE s.user_id < $users | s.user_id] AS c1, "
+                    + "[(s:NostrUser)-[:REPORTS]->(u) WHERE s.user_id < $users | s.user_id] AS c2, "
+                    + "[(u)-[:DESIGNATES]->(d:NostrUser) WHERE d.user_id < $users | d.user_id] AS c3, "
+                    + "[(u)-[:ZAPS_VIA]->(z:NostrUser) WHERE z.user_id < $users | z.user_id] AS c4, "
                     + "CASE WHEN u.nip05_status IN $penalised THEN u.nip05_status END AS nip05 ORDER BY id";
 
     private final Driver driver;
@@ -45,13 +45,18 @@ public final class SnapshotLoader {
     }
 
     public GraphArrays load() throws InterruptedException {
-        long start = System.nanoTime();
-        int userCount;
-        long withoutId;
         try (Session session = driver.session()) {
             Value max = session.run("MATCH (u:NostrUser) WHERE u.user_id IS NOT NULL RETURN max(u.user_id) AS id")
                     .single().get("id");
-            userCount = max.isNull() ? 0 : max.asInt() + 1;
+            return load(max.isNull() ? 0 : max.asInt() + 1);
+        }
+    }
+
+    /** Loads ids below `userCount`; members at or above it are dropped. */
+    GraphArrays load(int userCount) throws InterruptedException {
+        long start = System.nanoTime();
+        long withoutId;
+        try (Session session = driver.session()) {
             withoutId = session.run("MATCH (u:NostrUser) WHERE u.user_id IS NULL RETURN count(u) AS n")
                     .single().get("n").asLong();
         }
@@ -63,7 +68,7 @@ public final class SnapshotLoader {
             for (int lo = 0; lo < userCount; lo += idsPerQuery) {
                 int low = lo;
                 int high = (int) Math.min((long) lo + idsPerQuery, userCount);
-                futures.add(pool.submit(() -> readRange(low, high)));
+                futures.add(pool.submit(() -> readRange(low, high, userCount)));
             }
             for (Future<Chunk> future : futures) chunks.add(future.get());
         } catch (ExecutionException e) {
@@ -111,12 +116,12 @@ public final class SnapshotLoader {
         return graph;
     }
 
-    private Chunk readRange(int lo, int hi) {
+    private Chunk readRange(int lo, int hi, int userCount) {
         Chunk chunk = new Chunk(lo, hi - lo);
         try (Session session = driver.session()) {
             session.executeRead(tx -> {
                 var result = tx.run(RANGE_QUERY, Values.parameters(
-                        "lo", lo, "hi", hi, "penalised", GraphArrays.NIP05_STATUSES));
+                        "lo", lo, "hi", hi, "users", userCount, "penalised", GraphArrays.NIP05_STATUSES));
                 while (result.hasNext()) {
                     Record record = result.next();
                     int index = record.get("id").asInt() - lo;
