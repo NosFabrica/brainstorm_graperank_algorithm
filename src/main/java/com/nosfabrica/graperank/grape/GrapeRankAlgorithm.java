@@ -132,7 +132,7 @@ public class GrapeRankAlgorithm {
             for (int[] batch : chunked(designators, BATCH_SIZE)) {
                 batches.add(fetchers.submit(() -> graph.designations(batch)));
             }
-            for (Future<Map<Integer, int[]>> batch : batches) designations.putAll(await(batch));
+            for (Future<Map<Integer, int[]>> batch : batches) designations.putAll(await(batch::get));
         } finally {
             fetchers.shutdownNow();
         }
@@ -202,18 +202,13 @@ public class GrapeRankAlgorithm {
     private static final int BATCH_SIZE = 1000;
     private record TimedFetch(IncomingRelationships incoming, long fetchMillis) {}
 
-    private static <T> Future<T> take(CompletionService<T> done) {
-        try {
-            return done.take();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while fetching relationships", e);
-        }
+    private interface Blocking<T> {
+        T get() throws InterruptedException, ExecutionException;
     }
 
-    private static <T> T await(Future<T> future) {
+    private static <T> T await(Blocking<T> blocking) {
         try {
-            return future.get();
+            return blocking.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while fetching relationships", e);
@@ -324,8 +319,7 @@ public class GrapeRankAlgorithm {
         long fetchMillis = 0;
         long waitMillis = 0;
         long edgeCount = 0;
-        // Each ratee is in exactly one batch, so batches are taken as they finish: the CSR rows
-        // come out the same. Twice the threads in flight, so no thread waits on a slow batch.
+        // Each ratee is in one batch, so batches are taken as they finish; one queued per thread keeps threads busy.
         List<int[]> batches = chunked(relevantUsers, BATCH_SIZE);
         ExecutorService fetchers = Executors.newFixedThreadPool(parallelism, daemonThreads());
         try {
@@ -344,7 +338,7 @@ public class GrapeRankAlgorithm {
                 }
 
                 long waitStart = System.currentTimeMillis();
-                TimedFetch timed = await(take(done));
+                TimedFetch timed = await(() -> done.take().get());
                 inFlight--;
                 waitMillis += System.currentTimeMillis() - waitStart;
                 fetchMillis += timed.fetchMillis();

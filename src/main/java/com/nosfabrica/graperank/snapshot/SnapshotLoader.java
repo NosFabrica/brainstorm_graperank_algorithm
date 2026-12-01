@@ -17,7 +17,7 @@ import java.util.concurrent.Future;
 /**
  * Reads the whole graph from Neo4j into {@link GraphArrays}: id ranges over several sessions,
  * found through the `user_id` constraint. Nodes without a `user_id`, and edges to or from them,
- * are left out and counted. So are users added after the load began: the id space is fixed first.
+ * are left out and counted. Users added after the load began are left out too: the id space is fixed first.
  */
 public final class SnapshotLoader {
 
