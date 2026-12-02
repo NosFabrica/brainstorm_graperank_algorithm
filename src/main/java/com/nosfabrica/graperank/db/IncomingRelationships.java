@@ -1,10 +1,5 @@
 package com.nosfabrica.graperank.db;
 
-import java.util.List;
-
-/** A batch's incoming follows, mutes and reports, each in cache order. */
-public record IncomingRelationships(
-        List<RelationshipInfo> follows,
-        List<RelationshipInfo> mutes,
-        List<RelationshipInfo> reports) {
+/** A batch's incoming follows, mutes and reports. */
+public record IncomingRelationships(Edges follows, Edges mutes, Edges reports) {
 }

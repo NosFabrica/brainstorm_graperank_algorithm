@@ -1,5 +1,6 @@
 package com.nosfabrica.graperank.db;
 
+/** A test fixture's edge, named by pubkey. */
 public class RelationshipInfo {
     private String source;
     private String relationship;

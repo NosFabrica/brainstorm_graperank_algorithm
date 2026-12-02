@@ -1,6 +1,6 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.rank.ScoreCard;
@@ -25,14 +25,20 @@ class Neo4jWriteSetTest {
 
     private static final double FLOOR = 0.0001;
 
+    private static final int X = 7;
+
+    private static List<String> named(List<Integer> ids) {
+        return ids.stream().map(id -> id == X ? "x" : "?").toList();
+    }
+
     private static List<String> writeSet(ScoreCard card, ReachableUser stored) {
-        return GrapeRankAlgorithm.neo4jWritePubkeys(
-                Map.of("x", card), stored == null ? Map.of() : Map.of("x", stored), FLOOR);
+        return named(GrapeRankAlgorithm.neo4jWriteIds(
+                Map.of(X, card), stored == null ? Map.of() : Map.of(X, stored), FLOOR));
     }
 
     private static List<String> clearSet(ScoreCard card, ReachableUser stored) {
-        return GrapeRankAlgorithm.neo4jClearPubkeys(
-                Map.of("x", card), stored == null ? Map.of() : Map.of("x", stored), FLOOR);
+        return named(GrapeRankAlgorithm.neo4jClearIds(
+                Map.of(X, card), stored == null ? Map.of() : Map.of(X, stored), FLOOR));
     }
 
     @Test
@@ -112,7 +118,7 @@ class Neo4jWriteSetTest {
 
     @Test
     void aFirstRunWritesEveryScorecardAboveTheFloor() {
-        GrapeRankResult result = new GrapeRankAlgorithm(
+        GrapeRankResult result = new PubkeyRun(
                 observer -> Map.of("observer", new ReachableUser(0, null, null, null), "near", new ReachableUser(1, null, null, null)),
                 new NoEdges()).graperankAllSteps("observer");
         long above = result.getScorecards().values().stream().filter(c -> c.getInfluence() > FLOOR).count();
@@ -120,7 +126,7 @@ class Neo4jWriteSetTest {
         assertEquals(FLOOR, result.getNeo4jPersistFloor());
     }
 
-    private static final class NoEdges implements IRelationshipsCache {
+    private static final class NoEdges implements PubkeyRelationshipsCache {
         @Override
         public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
             return List.of();

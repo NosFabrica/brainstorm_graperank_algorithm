@@ -1,7 +1,7 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyGraphDB;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.rank.ScoreCard;
@@ -19,12 +19,12 @@ class HopsTest {
     private static final String OBSERVER = "observer";
 
     private static Map<String, ScoreCard> run() {
-        IGraphDB graph = observer -> Map.of(
+        PubkeyGraphDB graph = observer -> Map.of(
                 OBSERVER, new ReachableUser(0, 1.0, null, null),
                 "near", new ReachableUser(1, null, null, null),
                 "edge", new ReachableUser(Constants.MAX_HOPS, null, null, null),
                 "far", new ReachableUser(Constants.MAX_HOPS + 1, null, null, null));
-        IRelationshipsCache noEdges = new IRelationshipsCache() {
+        PubkeyRelationshipsCache noEdges = new PubkeyRelationshipsCache() {
             @Override
             public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
                 return List.of();
@@ -40,7 +40,7 @@ class HopsTest {
                 return List.of();
             }
         };
-        return new GrapeRankAlgorithm(graph, noEdges).graperankAllSteps(OBSERVER).getScorecards();
+        return new PubkeyRun(graph, noEdges).graperankAllSteps(OBSERVER).getScorecards();
     }
 
     @Test

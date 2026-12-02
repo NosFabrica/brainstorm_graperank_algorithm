@@ -1,7 +1,7 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.db.IGraphDB;
-import com.nosfabrica.graperank.db.IRelationshipsCache;
+import com.nosfabrica.graperank.db.PubkeyGraphDB;
+import com.nosfabrica.graperank.db.PubkeyRelationshipsCache;
 import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.RelationshipInfo;
 import com.nosfabrica.graperank.rank.ScoreCard;
@@ -31,7 +31,7 @@ final class ObserverMuterSubjectFixture {
 
     /** Reachable-user graph: the Observer follows MUTER (1 hop); SUBJECT is only
      * reached as a mute target, so it is beyond the hop limit. */
-    private static final class FakeGraphDB implements IGraphDB {
+    private static final class FakeGraphDB implements PubkeyGraphDB {
         @Override
         public Map<String, ReachableUser> getReachableUsers(String observer) {
             Map<String, ReachableUser> reachable = new HashMap<>();
@@ -43,7 +43,7 @@ final class ObserverMuterSubjectFixture {
     }
 
     /** Reverse-set cache: `followed_by:MUTER = {OBSERVER}`, `muted_by:SUBJECT = {MUTER}`. */
-    private static final class FakeRelationshipsCache implements IRelationshipsCache {
+    private static final class FakeRelationshipsCache implements PubkeyRelationshipsCache {
         @Override
         public List<RelationshipInfo> getIncomingFollowsBulk(List<String> pubkeys) {
             return edgesFor(pubkeys, MUTER, "FOLLOWS", OBSERVER);
@@ -97,7 +97,7 @@ final class ObserverMuterSubjectFixture {
                 verifiedMutersInfluenceCutoff);
 
         GrapeRankResult result =
-                new GrapeRankAlgorithm(new FakeGraphDB(), new FakeRelationshipsCache())
+                new PubkeyRun(new FakeGraphDB(), new FakeRelationshipsCache())
                         .graperankAllSteps(OBSERVER, params, designatedPubkeys);
 
         assertTrue(result.isSuccess(), "expected a successful run");
