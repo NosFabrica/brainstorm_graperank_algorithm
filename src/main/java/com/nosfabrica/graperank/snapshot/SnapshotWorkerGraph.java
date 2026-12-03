@@ -33,8 +33,7 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
     /** Breadth first over follows: each user's first distance is its shortest. */
     @Override
     public Walk walk(int observer) {
-        int n = snapshot.userCount();
-        if (observer < 0 || observer >= n) return new Walk(new int[0], new int[0], 0);
+        if (!snapshot.holds(observer)) return new Walk(new int[0], new int[0], 0);
         return walk(observer, snapshot.section(Section.FOLLOWS).of(observer));
     }
 
@@ -45,12 +44,12 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
         Adjacency follows = snapshot.section(Section.FOLLOWS);
         int[] hops = new int[n];
         Arrays.fill(hops, -1);
-        if (observer >= 0 && observer < n) hops[observer] = 0;
+        if (snapshot.holds(observer)) hops[observer] = 0;
         int[] queue = new int[n + firstHop.length];
         int head = 0, tail = 0;
         for (int next : firstHop) {
             if (next == observer) continue;
-            if (next >= 0 && next < n) {
+            if (snapshot.holds(next)) {
                 if (hops[next] >= 0) continue;
                 hops[next] = 1;
             }
@@ -58,7 +57,7 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
         }
         while (head < tail) {
             int user = queue[head++];
-            int distance = user >= 0 && user < n ? hops[user] : 1;
+            int distance = snapshot.holds(user) ? hops[user] : 1;
             for (int i = follows.start(user), end = follows.end(user); i < end; i++) {
                 int next = follows.member(i);
                 if (hops[next] < 0) {
@@ -69,7 +68,7 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
         }
         int[] ids = Arrays.copyOf(queue, tail);
         int[] distances = new int[ids.length];
-        for (int i = 0; i < ids.length; i++) distances[i] = ids[i] >= 0 && ids[i] < n ? hops[ids[i]] : 1;
+        for (int i = 0; i < ids.length; i++) distances[i] = snapshot.holds(ids[i]) ? hops[ids[i]] : 1;
         return new Walk(ids, distances, 0);
     }
 

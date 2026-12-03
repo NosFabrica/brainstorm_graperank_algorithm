@@ -10,6 +10,7 @@ import org.neo4j.driver.Value;
 import org.neo4j.driver.Values;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +56,7 @@ public class Neo4jHelper implements AutoCloseable {
                 ids[kept] = record.get("id").asInt();
                 hops[kept++] = record.get("hops").asInt();
             }
-            return new Walk(java.util.Arrays.copyOf(ids, kept), java.util.Arrays.copyOf(hops, kept), records.size() - kept);
+            return new Walk(Arrays.copyOf(ids, kept), Arrays.copyOf(hops, kept), records.size() - kept);
         }
     }
 
@@ -110,7 +111,7 @@ public class Neo4jHelper implements AutoCloseable {
         try (Session session = driver.session()) {
             for (Record record : session.executeRead(tx -> tx.run(query,
                     Values.parameters("ids", ints(designators))).list())) {
-                int[] ids = java.util.Arrays.stream(ints(record.get("chosen"))).sorted().distinct().toArray();
+                int[] ids = Arrays.stream(ints(record.get("chosen"))).sorted().distinct().toArray();
                 if (ids.length > 0) chosen.put(record.get("id").asInt(), ids);
             }
         }
@@ -134,7 +135,7 @@ public class Neo4jHelper implements AutoCloseable {
     }
 
     private static int[] ascending(Value list) {
-        return java.util.Arrays.stream(ints(list)).sorted().distinct().toArray();
+        return Arrays.stream(ints(list)).sorted().distinct().toArray();
     }
 
     private static List<Integer> ints(int[] values) {

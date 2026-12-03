@@ -11,14 +11,21 @@ import java.util.Map;
 import java.util.function.IntFunction;
 
 /** A snapshot with the Observer's own relationships, read fresh at the walk, laid over it: a new
- * account, or one whose follows changed since the build, is scored on its current ones. */
+ * Observer, or one whose follows changed since the build, is scored on its current ones. */
 public final class ObserverOverlayGraph implements WorkerGraph {
 
     private final SnapshotWorkerGraph snapshot;
     private final IntFunction<ObserverRelationships> fresh;
     private final Runnable requestRefresh;
-    private volatile int observer = -1;
-    private volatile ObserverRelationships own = ObserverRelationships.NONE;
+    private volatile Fresh current = new Fresh(-1, ObserverRelationships.NONE);
+
+    private record Fresh(int observer, ObserverRelationships own) {}
+
+    private record Diff(int added, int removed) {
+        Diff plus(Diff other) {
+            return new Diff(added + other.added, removed + other.removed);
+        }
+    }
 
     /** [fresh] reads the Observer's relationships; [requestRefresh] asks for a newer snapshot. */
     public ObserverOverlayGraph(SnapshotWorkerGraph snapshot, IntFunction<ObserverRelationships> fresh,
@@ -30,28 +37,26 @@ public final class ObserverOverlayGraph implements WorkerGraph {
 
     @Override
     public String type() {
-        return "snapshot";
+        return snapshot.type();
     }
 
     @Override
     public Walk walk(int observer) {
         long start = System.currentTimeMillis();
         ObserverRelationships read = fresh.apply(observer);
-        this.own = read;
-        this.observer = observer;
+        current = new Fresh(observer, read);
         GraphSnapshot graph = snapshot.snapshot();
-        boolean held = observer >= 0 && observer < graph.userCount();
-        int[] diff = new int[2];
-        compare(graph.section(Section.FOLLOWS).of(observer), read.follows(), diff);
+        boolean held = graph.holds(observer);
+        Diff diff = compare(graph.section(Section.FOLLOWS).of(observer), read.follows());
         if (held) {
-            compare(rateesOf(graph.section(Section.MUTERS), observer, graph.userCount()), read.mutes(), diff);
-            compare(rateesOf(graph.section(Section.REPORTERS), observer, graph.userCount()), read.reports(), diff);
+            diff = diff.plus(compare(rateesOf(graph.section(Section.MUTERS), observer, graph.userCount()), read.mutes()))
+                    .plus(compare(rateesOf(graph.section(Section.REPORTERS), observer, graph.userCount()), read.reports()));
         } else {
-            diff[0] += read.mutes().length + read.reports().length;
+            diff = diff.plus(new Diff(read.mutes().length + read.reports().length, 0));
         }
-        compare(snapshotDesignations(observer), read.designations(), diff);
-        if (!held || diff[0] + diff[1] > 0) requestRefresh.run();
-        System.out.println("TIMING observer overlay: +" + diff[0] + " -" + diff[1] + " edges (in snapshot: "
+        diff = diff.plus(compare(snapshotDesignations(observer), read.designations()));
+        if (!held || diff.added() + diff.removed() > 0) requestRefresh.run();
+        System.out.println("TIMING observer overlay: +" + diff.added() + " -" + diff.removed() + " edges (in snapshot: "
                 + (held ? "yes" : "no") + ") took " + (System.currentTimeMillis() - start) / 1000.0 + " seconds");
         return snapshot.walk(observer, read.follows());
     }
@@ -82,10 +87,12 @@ public final class ObserverOverlayGraph implements WorkerGraph {
         return Arrays.copyOf(found, count);
     }
 
-    /** Adds to [diff] how many of [now] are not in [then], and how many of [then] are not in [now]. */
-    private static void compare(int[] then, int[] now, int[] diff) {
-        for (int id : now) if (Arrays.binarySearch(then, id) < 0) diff[0]++;
-        for (int id : then) if (Arrays.binarySearch(now, id) < 0) diff[1]++;
+    /** How many of [now] are not in [then], and how many of [then] are not in [now]. */
+    private static Diff compare(int[] then, int[] now) {
+        int added = 0, removed = 0;
+        for (int id : now) if (Arrays.binarySearch(then, id) < 0) added++;
+        for (int id : then) if (Arrays.binarySearch(now, id) < 0) removed++;
+        return new Diff(added, removed);
     }
 
     @Override
@@ -96,15 +103,19 @@ public final class ObserverOverlayGraph implements WorkerGraph {
     @Override
     public IncomingRelationships incoming(int[] ratees) {
         IncomingRelationships stale = snapshot.incoming(ratees);
-        if (observer < 0) return stale;
+        Fresh fresh = current;
+        if (fresh.observer() < 0) return stale;
         int[] ascending = ratees.clone();
         Arrays.sort(ascending);
-        return new IncomingRelationships(overlay(stale.follows(), ascending, own.follows()),
-                overlay(stale.mutes(), ascending, own.mutes()), overlay(stale.reports(), ascending, own.reports()));
+        ObserverRelationships own = fresh.own();
+        int observer = fresh.observer();
+        return new IncomingRelationships(overlay(stale.follows(), ascending, observer, own.follows()),
+                overlay(stale.mutes(), ascending, observer, own.mutes()),
+                overlay(stale.reports(), ascending, observer, own.reports()));
     }
 
-    /** [stale] without the Observer as a rater, with it again for each ratee in [rated]. */
-    private Edges overlay(Edges stale, int[] ascendingRatees, int[] rated) {
+    /** [stale] without [observer] as a rater, with it again for each ratee in [rated]. */
+    private static Edges overlay(Edges stale, int[] ascendingRatees, int observer, int[] rated) {
         Edges out = new Edges();
         int e = 0;
         for (int ratee : ascendingRatees) {
@@ -126,10 +137,12 @@ public final class ObserverOverlayGraph implements WorkerGraph {
     @Override
     public Map<Integer, int[]> designations(int[] designators) {
         Map<Integer, int[]> out = snapshot.designations(designators);
-        int observer = this.observer;
+        Fresh fresh = current;
+        int observer = fresh.observer();
         if (observer < 0 || Arrays.stream(designators).noneMatch(d -> d == observer)) return out;
-        if (own.designations().length == 0) out.remove(observer);
-        else out.put(observer, own.designations());
+        int[] designated = fresh.own().designations();
+        if (designated.length == 0) out.remove(observer);
+        else out.put(observer, designated);
         return out;
     }
 
