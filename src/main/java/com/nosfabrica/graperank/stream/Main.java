@@ -8,6 +8,7 @@ import com.nosfabrica.graperank.db.Neo4jWorkerGraph;
 import com.nosfabrica.graperank.db.PostgresHelper;
 import com.nosfabrica.graperank.db.WorkerGraph;
 import com.nosfabrica.graperank.snapshot.GraphSnapshot;
+import com.nosfabrica.graperank.snapshot.ObserverOverlayGraph;
 import com.nosfabrica.graperank.snapshot.SnapshotBuilder;
 import com.nosfabrica.graperank.snapshot.SnapshotLoader;
 import com.nosfabrica.graperank.snapshot.SnapshotStore;
@@ -78,15 +79,16 @@ public class Main {
     private static final SnapshotStore snapshots = GRAPH_SNAPSHOT_DIR == null || GRAPH_SNAPSHOT_DIR.isBlank() ? null
             : new SnapshotStore(Path.of(GRAPH_SNAPSHOT_DIR), () -> new Jedis(REDIS_HOST, REDIS_PORT));
 
-    /** The graph a run reads (see {@link GraphChoice}). Without a snapshot here a default run
-     * reads Neo4j and asks for one. */
+    /** The graph a run reads (see {@link GraphChoice}): a snapshot with the Observer's own
+     * relationships read fresh from Neo4j. Without a snapshot here a default run reads Neo4j and asks for one. */
     static WorkerGraph openGraph(String requested) {
         GraphSnapshot snapshot = snapshots == null ? null : snapshots.current();
         String type = GraphChoice.resolve(requested, snapshot != null);
         if (GraphChoice.SNAPSHOT.equals(type)) {
             System.out.println("Graph snapshot generation " + snapshot.generation() + ", built "
                     + (System.currentTimeMillis() - snapshot.builtAtMillis()) / 1000 + " s ago");
-            return new SnapshotWorkerGraph(snapshot, SNAPSHOT_GATHER_THREADS);
+            return new ObserverOverlayGraph(new SnapshotWorkerGraph(snapshot, SNAPSHOT_GATHER_THREADS),
+                    neo4jHelper::observerRelationships, snapshots::requestRefresh);
         }
         if (snapshots != null && snapshot == null) snapshots.requestRefresh();
         return new Neo4jWorkerGraph(neo4jHelper, NEO4J_GATHER_SESSIONS);

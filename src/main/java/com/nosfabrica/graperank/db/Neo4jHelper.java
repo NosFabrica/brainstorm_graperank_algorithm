@@ -117,6 +117,26 @@ public class Neo4jHelper implements AutoCloseable {
         return chosen;
     }
 
+    /** The Observer's outgoing follows, mutes, reports and designations, one read; none without a node. */
+    public ObserverRelationships observerRelationships(int observer) {
+        String query = "MATCH (u:NostrUser {user_id: $id}) RETURN " +
+                "[(u)-[:FOLLOWS]->(t:NostrUser) WHERE t.user_id IS NOT NULL | t.user_id] AS follows, " +
+                "[(u)-[:MUTES]->(t:NostrUser) WHERE t.user_id IS NOT NULL | t.user_id] AS mutes, " +
+                "[(u)-[:REPORTS]->(t:NostrUser) WHERE t.user_id IS NOT NULL | t.user_id] AS reports, " +
+                "[(u)-[:DESIGNATES|ZAPS_VIA]->(t:NostrUser) WHERE t.user_id IS NOT NULL | t.user_id] AS designations";
+        try (Session session = driver.session()) {
+            List<Record> records = session.executeRead(tx -> tx.run(query, Values.parameters("id", observer)).list());
+            if (records.isEmpty()) return ObserverRelationships.NONE;
+            Record record = records.get(0);
+            return new ObserverRelationships(ascending(record.get("follows")), ascending(record.get("mutes")),
+                    ascending(record.get("reports")), ascending(record.get("designations")));
+        }
+    }
+
+    private static int[] ascending(Value list) {
+        return java.util.Arrays.stream(ints(list)).sorted().distinct().toArray();
+    }
+
     private static List<Integer> ints(int[] values) {
         List<Integer> out = new ArrayList<>(values.length);
         for (int value : values) out.add(value);

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +22,24 @@ class Neo4jWorkerGraphTest extends WorkerGraphContractTest {
     @Test
     void theWalkCountsReachedNodesWithoutAnId() {
         assertEquals(1, graph().walk(id(OBSERVER)).withoutId());
+    }
+
+    @Test
+    void anObserversOwnRelationshipsAreReadByUserIdAscending() {
+        ObserverRelationships a = neo4j.observerRelationships(id(A));
+        assertArrayEquals(new int[]{id(C)}, a.follows());
+        assertArrayEquals(java.util.stream.IntStream.of(id(D), id(E)).sorted().toArray(), a.designations());
+        ObserverRelationships b = neo4j.observerRelationships(id(B));
+        assertArrayEquals(new int[]{id(A)}, b.mutes());
+        assertArrayEquals(new int[0], b.follows());
+        assertArrayEquals(new int[]{id(A)}, neo4j.observerRelationships(id(D)).reports());
+        assertArrayEquals(java.util.stream.IntStream.of(id(A), id(B)).sorted().toArray(),
+                neo4j.observerRelationships(id(OBSERVER)).follows());
+    }
+
+    @Test
+    void anObserverWithoutANodeHasNoRelationships() {
+        assertEquals(0, neo4j.observerRelationships(2147483000).follows().length);
     }
 
     @Test
