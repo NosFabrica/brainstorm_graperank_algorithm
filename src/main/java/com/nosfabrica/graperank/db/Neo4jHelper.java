@@ -111,7 +111,7 @@ public class Neo4jHelper implements AutoCloseable {
         try (Session session = driver.session()) {
             for (Record record : session.executeRead(tx -> tx.run(query,
                     Values.parameters("ids", ints(designators))).list())) {
-                int[] ids = Arrays.stream(ints(record.get("chosen"))).sorted().distinct().toArray();
+                int[] ids = ascending(record.get("chosen"));
                 if (ids.length > 0) chosen.put(record.get("id").asInt(), ids);
             }
         }

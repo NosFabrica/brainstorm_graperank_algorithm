@@ -57,7 +57,7 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
         }
         while (head < tail) {
             int user = queue[head++];
-            int distance = snapshot.holds(user) ? hops[user] : 1;
+            int distance = hopOf(hops, user);
             for (int i = follows.start(user), end = follows.end(user); i < end; i++) {
                 int next = follows.member(i);
                 if (hops[next] < 0) {
@@ -68,8 +68,13 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
         }
         int[] ids = Arrays.copyOf(queue, tail);
         int[] distances = new int[ids.length];
-        for (int i = 0; i < ids.length; i++) distances[i] = snapshot.holds(ids[i]) ? hops[ids[i]] : 1;
+        for (int i = 0; i < ids.length; i++) distances[i] = hopOf(hops, ids[i]);
         return new Walk(ids, distances, 0);
+    }
+
+    /** A first hop the snapshot does not hold sits at 1. */
+    private int hopOf(int[] hops, int user) {
+        return snapshot.holds(user) ? hops[user] : 1;
     }
 
     @Override

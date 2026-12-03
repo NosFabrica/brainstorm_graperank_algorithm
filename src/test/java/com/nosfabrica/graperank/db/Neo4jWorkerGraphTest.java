@@ -5,6 +5,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,12 +29,12 @@ class Neo4jWorkerGraphTest extends WorkerGraphContractTest {
     void anObserversOwnRelationshipsAreReadByUserIdAscending() {
         ObserverRelationships a = neo4j.observerRelationships(id(A));
         assertArrayEquals(new int[]{id(C)}, a.follows());
-        assertArrayEquals(java.util.stream.IntStream.of(id(D), id(E)).sorted().toArray(), a.designations());
+        assertArrayEquals(IntStream.of(id(D), id(E)).sorted().toArray(), a.designations());
         ObserverRelationships b = neo4j.observerRelationships(id(B));
         assertArrayEquals(new int[]{id(A)}, b.mutes());
         assertArrayEquals(new int[0], b.follows());
         assertArrayEquals(new int[]{id(A)}, neo4j.observerRelationships(id(D)).reports());
-        assertArrayEquals(java.util.stream.IntStream.of(id(A), id(B)).sorted().toArray(),
+        assertArrayEquals(IntStream.of(id(A), id(B)).sorted().toArray(),
                 neo4j.observerRelationships(id(OBSERVER)).follows());
     }
 

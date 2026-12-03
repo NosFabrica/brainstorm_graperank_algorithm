@@ -15,11 +15,11 @@ import java.util.function.IntFunction;
 public final class ObserverOverlayGraph implements WorkerGraph {
 
     private final SnapshotWorkerGraph snapshot;
-    private final IntFunction<ObserverRelationships> fresh;
+    private final IntFunction<ObserverRelationships> reader;
     private final Runnable requestRefresh;
-    private volatile Fresh current = new Fresh(-1, ObserverRelationships.NONE);
+    private volatile Overlaid current = new Overlaid(-1, ObserverRelationships.NONE);
 
-    private record Fresh(int observer, ObserverRelationships own) {}
+    private record Overlaid(int observer, ObserverRelationships own) {}
 
     private record Diff(int added, int removed) {
         Diff plus(Diff other) {
@@ -27,11 +27,11 @@ public final class ObserverOverlayGraph implements WorkerGraph {
         }
     }
 
-    /** [fresh] reads the Observer's relationships; [requestRefresh] asks for a newer snapshot. */
-    public ObserverOverlayGraph(SnapshotWorkerGraph snapshot, IntFunction<ObserverRelationships> fresh,
+    /** [reader] reads the Observer's relationships; [requestRefresh] asks for a newer snapshot. */
+    public ObserverOverlayGraph(SnapshotWorkerGraph snapshot, IntFunction<ObserverRelationships> reader,
                                 Runnable requestRefresh) {
         this.snapshot = snapshot;
-        this.fresh = fresh;
+        this.reader = reader;
         this.requestRefresh = requestRefresh;
     }
 
@@ -43,8 +43,8 @@ public final class ObserverOverlayGraph implements WorkerGraph {
     @Override
     public Walk walk(int observer) {
         long start = System.currentTimeMillis();
-        ObserverRelationships read = fresh.apply(observer);
-        current = new Fresh(observer, read);
+        ObserverRelationships read = reader.apply(observer);
+        current = new Overlaid(observer, read);
         GraphSnapshot graph = snapshot.snapshot();
         boolean held = graph.holds(observer);
         Diff diff = compare(graph.section(Section.FOLLOWS).of(observer), read.follows());
@@ -103,12 +103,12 @@ public final class ObserverOverlayGraph implements WorkerGraph {
     @Override
     public IncomingRelationships incoming(int[] ratees) {
         IncomingRelationships stale = snapshot.incoming(ratees);
-        Fresh fresh = current;
-        if (fresh.observer() < 0) return stale;
+        Overlaid overlaid = current;
+        if (overlaid.observer() < 0) return stale;
         int[] ascending = ratees.clone();
         Arrays.sort(ascending);
-        ObserverRelationships own = fresh.own();
-        int observer = fresh.observer();
+        ObserverRelationships own = overlaid.own();
+        int observer = overlaid.observer();
         return new IncomingRelationships(overlay(stale.follows(), ascending, observer, own.follows()),
                 overlay(stale.mutes(), ascending, observer, own.mutes()),
                 overlay(stale.reports(), ascending, observer, own.reports()));
@@ -137,10 +137,10 @@ public final class ObserverOverlayGraph implements WorkerGraph {
     @Override
     public Map<Integer, int[]> designations(int[] designators) {
         Map<Integer, int[]> out = snapshot.designations(designators);
-        Fresh fresh = current;
-        int observer = fresh.observer();
+        Overlaid overlaid = current;
+        int observer = overlaid.observer();
         if (observer < 0 || Arrays.stream(designators).noneMatch(d -> d == observer)) return out;
-        int[] designated = fresh.own().designations();
+        int[] designated = overlaid.own().designations();
         if (designated.length == 0) out.remove(observer);
         else out.put(observer, designated);
         return out;
