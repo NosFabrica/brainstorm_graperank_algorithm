@@ -93,6 +93,10 @@ public final class GraphSnapshot {
         return userCount;
     }
 
+    public boolean holds(int id) {
+        return id >= 0 && id < userCount;
+    }
+
     public Adjacency section(Section section) {
         return sections[section.ordinal()];
     }

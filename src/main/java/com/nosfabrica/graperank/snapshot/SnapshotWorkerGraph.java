@@ -26,32 +26,55 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
         return "snapshot";
     }
 
+    GraphSnapshot snapshot() {
+        return snapshot;
+    }
+
     /** Breadth first over follows: each user's first distance is its shortest. */
     @Override
     public Walk walk(int observer) {
+        if (!snapshot.holds(observer)) return new Walk(new int[0], new int[0], 0);
+        return walk(observer, snapshot.section(Section.FOLLOWS).of(observer));
+    }
+
+    /** The walk with [firstHop] as the Observer's follows, ascending. Ids the snapshot does not
+     * hold are reached at hop 1 and go no further. */
+    Walk walk(int observer, int[] firstHop) {
         int n = snapshot.userCount();
-        if (observer < 0 || observer >= n) return new Walk(new int[0], new int[0], 0);
         Adjacency follows = snapshot.section(Section.FOLLOWS);
         int[] hops = new int[n];
         Arrays.fill(hops, -1);
-        int[] queue = new int[n];
+        if (snapshot.holds(observer)) hops[observer] = 0;
+        int[] queue = new int[n + firstHop.length];
         int head = 0, tail = 0;
-        hops[observer] = 0;
-        queue[tail++] = observer;
+        for (int next : firstHop) {
+            if (next == observer) continue;
+            if (snapshot.holds(next)) {
+                if (hops[next] >= 0) continue;
+                hops[next] = 1;
+            }
+            queue[tail++] = next;
+        }
         while (head < tail) {
             int user = queue[head++];
+            int distance = hopOf(hops, user);
             for (int i = follows.start(user), end = follows.end(user); i < end; i++) {
                 int next = follows.member(i);
                 if (hops[next] < 0) {
-                    hops[next] = hops[user] + 1;
+                    hops[next] = distance + 1;
                     queue[tail++] = next;
                 }
             }
         }
-        int[] ids = Arrays.copyOfRange(queue, 1, tail);
+        int[] ids = Arrays.copyOf(queue, tail);
         int[] distances = new int[ids.length];
-        for (int i = 0; i < ids.length; i++) distances[i] = hops[ids[i]];
+        for (int i = 0; i < ids.length; i++) distances[i] = hopOf(hops, ids[i]);
         return new Walk(ids, distances, 0);
+    }
+
+    /** A first hop the snapshot does not hold sits at 1. */
+    private int hopOf(int[] hops, int user) {
+        return snapshot.holds(user) ? hops[user] : 1;
     }
 
     @Override
