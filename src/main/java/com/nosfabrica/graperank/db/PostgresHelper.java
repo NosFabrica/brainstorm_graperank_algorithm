@@ -44,19 +44,15 @@ public class PostgresHelper implements StoredScores {
         return properties;
     }
 
-    /** From the environment; the worker needs `SCORES_IN_POSTGRES` on and every setting. */
+    /** From the environment; every setting is required. */
     public static PostgresHelper fromEnv(Map<String, String> env) {
-        String flag = env.getOrDefault("SCORES_IN_POSTGRES", "false").trim().toLowerCase();
-        if (!flag.equals("true") && !flag.equals("1")) {
-            throw new IllegalStateException("SCORES_IN_POSTGRES must be on: the worker reads stored scores only from Postgres, got: " + flag);
-        }
         List<String> missing = new ArrayList<>();
         for (String name : List.of("SCORECARD_DB_HOST", "SCORECARD_DB_PORT", "SCORECARD_DB_NAME",
                 "SCORECARD_DB_USER", "SCORECARD_DB_PASSWORD")) {
             String value = env.get(name);
             if (value == null || value.isBlank()) missing.add(name);
         }
-        if (!missing.isEmpty()) throw new IllegalStateException("SCORES_IN_POSTGRES needs " + missing);
+        if (!missing.isEmpty()) throw new IllegalStateException("The Scorecard database needs " + missing);
         return new PostgresHelper(env.get("SCORECARD_DB_HOST"), env.get("SCORECARD_DB_PORT"),
                 env.get("SCORECARD_DB_NAME"), env.get("SCORECARD_DB_USER"), env.get("SCORECARD_DB_PASSWORD"));
     }
