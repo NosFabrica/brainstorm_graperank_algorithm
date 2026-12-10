@@ -22,9 +22,8 @@ worker refuses to start) it uses `ScorecardGraphDB` instead:
 2. `PostgresHelper` gives the pubkey of every id (batches of 50,000 ids) and the Observer's stored
    Scorecards (`WHERE observer_id = ?`, one range, no join).
 
-3. NIP-05 statuses stay in Neo4j: only the penalised ones are read, through the
-   `nostr_user_nip05_status` index the server creates. Temporary: once the score properties are
-   off the nodes the walk can read the status itself and the index can be dropped.
+3. NIP-05 statuses stay in Neo4j: only the penalised ones are read, in one query through the
+   `nostr_user_nip05_status` index the server creates. The snapshot reads them in its own node scan.
 
 The job message is unchanged. The result message then names users by User id
 (`IdGrapeRankResult`): `observer` (the pubkey, once), `scorecardsById` keyed by the Observee's id
@@ -77,8 +76,8 @@ A run scores ~250k users over ~12M ratings, ~40 rounds. To keep that fast and sm
   inside the sweep: 0 for a confirmed impersonation (the domain gives the user's claimed name to another
   key), 0.5 for a claim the domain does not back, 1 for everyone else. Inside the sweep, not on the
   published number, so what a penalised user passes to the people they follow shrinks with it. Statuses
-  come from the follow walk's Neo4j query (`nip05_status`, written by brainstorm_profile_resolver), plus
-  one lookup for keys reached only by designation. Pinned users are never penalised.
+  (`nip05_status`, written by brainstorm_profile_resolver) come from the snapshot's node scan, or on the
+  Neo4j path from one indexed read of every penalised user. Pinned users are never penalised.
 
 - **Compromised keys** — the calc request's `compromised_pubkeys` (brainstorm_server's
   `compromised_pubkey` table, read when the run is queued) are held at Influence 0 from the first
