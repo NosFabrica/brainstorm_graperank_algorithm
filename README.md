@@ -12,36 +12,23 @@ Running
 docker run -d -e REDIS_HOST=host.docker.internal   -e REDIS_PORT=6379  -e NEO4J_URL=neo4j://host.docker.internal:7687 -e  NEO4J_USERNAME=neo4j -e NEO4J_PASSWORD=password  graperank 
 ```
 
-## Stored scores in the Scorecard database (`SCORES_IN_POSTGRES`)
+## Where a run reads from
 
-Off by default: the worker reads an Observer's stored scores from Neo4j properties
-(`Neo4jHelper`). With `SCORES_IN_POSTGRES=true` (and the five `SCORECARD_DB_*` settings, or the
-worker refuses to start) it uses `ScorecardGraphDB` instead:
+A run reads the graph by User id through a `WorkerGraph`: the graph snapshot when one is available,
+else Neo4j (`GraphChoice`; an admin request can name one with `worker_graph`). Either way:
 
-1. Neo4j walks the follows and returns each reached user's `user_id` and distance, nothing else.
-2. `PostgresHelper` gives the pubkey of every id (batches of 50,000 ids) and the Observer's stored
-   Scorecards (`WHERE observer_id = ?`, one range, no join).
+1. The follow walk gives each reached user's `user_id` and distance.
+2. Follows, mutes, reports and designations come from the same graph.
+3. NIP-05 statuses: only the penalised ones are read. The snapshot reads them in its own node scan;
+   the Neo4j path in one query through the `nostr_user_nip05_status` index the server creates.
+4. Stored Scorecards come from the Scorecard database (`PostgresHelper`, `WHERE observer_id = ?`,
+   one range, no join). The five `SCORECARD_DB_*` settings are required; without them the worker
+   refuses to start.
 
-3. NIP-05 statuses stay in Neo4j: only the penalised ones are read, through the
-   `nostr_user_nip05_status` index the server creates. Temporary: once the score properties are
-   off the nodes the walk can read the status itself and the index can be dropped.
-
-The job message is unchanged. The result message then names users by User id
-(`IdGrapeRankResult`): `observer` (the pubkey, once), `scorecardsById` keyed by the Observee's id
-with no `observer`, `observee` or `context` on a card, and `changedScoreIds`,
-`droppedBelowCutoffIds`, `neo4jWriteIds`, `neo4jClearIds`. The server turns it back into the
-pubkey form as it reads it. A scored user without an id fails the run. Flip it together with the
-server's `SCORES_IN_POSTGRES`, with no run in the pipeline. `StoredScoresEquivalenceTest` (set `WORKER_IT=1`, see the class comment)
-holds both forms to the same answer against a real Neo4j and Postgres.
-
-The same switch changes how the Redis relationship sets name users: `followed_by:<id>` holding
-ids (and likewise `muted_by`, `reported_by`, `designates`, `zaps_via`) instead of pubkeys. The
-server builds them at its start. `IdRelationshipsCache` reads them through the run's `RunIds`
-(the ids the walk met, more looked up in Postgres on request) and answers in pubkeys; a rater the
-run does not score is dropped there. Members come back in another order than pubkeys did, so a
-stored Influence can differ from the pubkey-named run in its last float digit.
-`IdRelationshipsCacheTest` (`WORKER_IT=1`, plus `WORKER_IT_REDIS_HOST` / `_PORT`) holds the two
-namings to the same ratings.
+The result message names users by User id (`IdGrapeRankResult`): `observer` (the pubkey, once),
+`scorecardsById` keyed by the Observee's id with no `observer`, `observee` or `context` on a card,
+and `changedScoreIds`, `droppedBelowCutoffIds`, `neo4jWriteIds`, `neo4jClearIds`. The server turns
+it back into the pubkey form as it reads it. A scored user without an id fails the run.
 
 ## Adding a new GrapeRank param
 
@@ -77,8 +64,8 @@ A run scores ~250k users over ~12M ratings, ~40 rounds. To keep that fast and sm
   inside the sweep: 0 for a confirmed impersonation (the domain gives the user's claimed name to another
   key), 0.5 for a claim the domain does not back, 1 for everyone else. Inside the sweep, not on the
   published number, so what a penalised user passes to the people they follow shrinks with it. Statuses
-  come from the follow walk's Neo4j query (`nip05_status`, written by brainstorm_profile_resolver), plus
-  one lookup for keys reached only by designation. Pinned users are never penalised.
+  (`nip05_status`, written by brainstorm_profile_resolver) come from the snapshot's node scan, or on the
+  Neo4j path from one indexed read of every penalised user. Pinned users are never penalised.
 
 - **Compromised keys** — the calc request's `compromised_pubkeys` (brainstorm_server's
   `compromised_pubkey` table, read when the run is queued) are held at Influence 0 from the first
