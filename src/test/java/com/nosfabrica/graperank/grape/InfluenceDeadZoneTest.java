@@ -65,7 +65,7 @@ class InfluenceDeadZoneTest {
         for (String pk : List.of(RATER, SUBJECT)) {
             assertEquals(stored.get(pk).storedInfluence(), again.getScorecards().get(pk).getInfluence());
         }
-        assertEquals(List.of(), again.getNeo4jWritePubkeys());
+        assertEquals(List.of(), again.getWritePubkeys());
         assertEquals(List.of(), again.getChangedScorePubkeys());
     }
 
@@ -78,7 +78,7 @@ class InfluenceDeadZoneTest {
         for (String pk : List.of(RATER, SUBJECT)) {
             assertEquals(first.get(pk).getInfluence(), again.getScorecards().get(pk).getInfluence());
         }
-        assertTrue(again.getNeo4jWritePubkeys().containsAll(List.of(RATER, SUBJECT)));
+        assertTrue(again.getWritePubkeys().containsAll(List.of(RATER, SUBJECT)));
     }
 
     @Test
@@ -170,8 +170,8 @@ class InfluenceDeadZoneTest {
         GrapeRankResult result = tailRun(4, null);
 
         assertEquals(0.0, result.getScorecards().get("tail").getInfluence());
-        assertTrue(!result.getNeo4jWritePubkeys().contains("tail"));
-        assertTrue(!result.getNeo4jClearPubkeys().contains("tail"));
+        assertTrue(!result.getWritePubkeys().contains("tail"));
+        assertTrue(!result.getClearPubkeys().contains("tail"));
     }
 
     @Test
@@ -179,8 +179,8 @@ class InfluenceDeadZoneTest {
         GrapeRankResult result = tailRun(1, 0.0003);
 
         assertTrue(result.getScorecards().get("tail").getInfluence() <= Constants.PERSIST_FLOOR);
-        assertTrue(!result.getNeo4jWritePubkeys().contains("tail"));
-        assertEquals(List.of("tail"), result.getNeo4jClearPubkeys());
+        assertTrue(!result.getWritePubkeys().contains("tail"));
+        assertEquals(List.of("tail"), result.getClearPubkeys());
     }
 
     @Test

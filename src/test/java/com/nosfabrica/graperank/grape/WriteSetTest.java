@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** Which scorecards the server writes to Neo4j: any persisted field that differs from
  * what Neo4j holds, or that Neo4j holds nothing for. */
-class Neo4jWriteSetTest {
+class WriteSetTest {
 
     private static ScoreCard card(double influence, int hops, int trustedFollowers) {
         ScoreCard card = new ScoreCard("observer", "x", hops);
@@ -32,12 +32,12 @@ class Neo4jWriteSetTest {
     }
 
     private static List<String> writeSet(ScoreCard card, ReachableUser stored) {
-        return named(GrapeRankAlgorithm.neo4jWriteIds(
+        return named(GrapeRankAlgorithm.writeIds(
                 Map.of(X, card), stored == null ? Map.of() : Map.of(X, stored), FLOOR));
     }
 
     private static List<String> clearSet(ScoreCard card, ReachableUser stored) {
-        return named(GrapeRankAlgorithm.neo4jClearIds(
+        return named(GrapeRankAlgorithm.clearIds(
                 Map.of(X, card), stored == null ? Map.of() : Map.of(X, stored), FLOOR));
     }
 
@@ -122,8 +122,8 @@ class Neo4jWriteSetTest {
                 observer -> Map.of("observer", new ReachableUser(0, null, null, null), "near", new ReachableUser(1, null, null, null)),
                 new NoEdges()).graperankAllSteps("observer");
         long above = result.getScorecards().values().stream().filter(c -> c.getInfluence() > FLOOR).count();
-        assertEquals(above, result.getNeo4jWritePubkeys().size());
-        assertEquals(FLOOR, result.getNeo4jPersistFloor());
+        assertEquals(above, result.getWritePubkeys().size());
+        assertEquals(FLOOR, result.getPersistFloor());
     }
 
     private static final class NoEdges implements PubkeyRelationshipsCache {

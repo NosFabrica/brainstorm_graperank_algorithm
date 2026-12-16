@@ -14,9 +14,9 @@ import java.util.Map;
 /** What each result queue is sent: only the part of a run its consumer acts on. */
 final class ResultMessages {
 
-    static final String RESULTS_QUEUE = "results_message_queue";
-    static final String PUBLISH_QUEUE = "nostr_results_message_queue";
-    static final String SCORES_QUEUE = "write_neo4j_message_queue";
+    static final String SUMMARY_QUEUE = "run:summary";
+    static final String ASSERTIONS_QUEUE = "run:assertions";
+    static final String SCORECARDS_QUEUE = "run:scorecards";
 
     // The server rounds to 2 decimals and applies the cutoff itself; one rank step of margin
     // keeps every card it could round up.
@@ -39,14 +39,14 @@ final class ResultMessages {
         results.put("countValues", TierCounts.of(cards, verifiedLine, compromised));
 
         Map<Integer, ScoreCard> publishable = new LinkedHashMap<>();
-        double floor = run.getNeo4jPersistFloor();
+        double floor = run.getPersistFloor();
         Map<Integer, ScoreCard> stored = new LinkedHashMap<>();
         cards.forEach((id, card) -> {
             if (card.getInfluence() >= Constants.PUBLISH_CUTOFF - PUBLISH_MARGIN) publishable.put(id, card);
             if (fullScores && card.getInfluence() > floor) stored.put(id, card);
         });
         if (!fullScores) {
-            List<Integer> changed = run.getNeo4jWriteIds();
+            List<Integer> changed = run.getWriteIds();
             for (Integer id : changed) stored.put(id, cards.get(id));
         }
 
@@ -58,12 +58,12 @@ final class ResultMessages {
         Map<String, Object> scores = common(run);
         scores.put("fullScores", fullScores);
         scores.put("scorecardsById", stored);
-        scores.put("neo4jClearIds", run.getNeo4jClearIds());
+        scores.put("clearIds", run.getClearIds());
 
         Map<String, String> messages = new LinkedHashMap<>();
-        messages.put(RESULTS_QUEUE, json(results));
-        messages.put(PUBLISH_QUEUE, json(publish));
-        messages.put(SCORES_QUEUE, json(scores));
+        messages.put(SUMMARY_QUEUE, json(results));
+        messages.put(ASSERTIONS_QUEUE, json(publish));
+        messages.put(SCORECARDS_QUEUE, json(scores));
         return messages;
     }
 

@@ -31,11 +31,11 @@ All carry `observer` (the one pubkey) and `success`; everyone else is named by U
 
 | Queue | Carries |
 |---|---|
-| `results_message_queue` | `countValues` (tier counts, `TierCounts`), `rounds`, `duration_seconds`, `error` |
-| `nostr_results_message_queue` | cards at or near `publishCutoff` and up, `changedScoreIds` |
-| `write_neo4j_message_queue` | cards to store (the changed ones, or every one above the persist floor when the request has `full_scores`: `fullScores`), `neo4jClearIds` |
+| `run:summary` | `countValues` (tier counts, `TierCounts`), `rounds`, `duration_seconds`, `error` |
+| `run:assertions` | cards at or near `publishCutoff` and up, `changedScoreIds` |
+| `run:scorecards` | cards to store (the changed ones, or every one above the persist floor when the request has `full_scores`: `fullScores`), `clearIds` |
 
-A run that failed sends one inline message, to `results_message_queue` only.
+A run that failed sends one inline message, to `run:summary` only.
 
 ## Adding a new GrapeRank param
 

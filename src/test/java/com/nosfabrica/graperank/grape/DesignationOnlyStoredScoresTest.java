@@ -86,7 +86,7 @@ class DesignationOnlyStoredScoresTest {
                 (int) Constants.UNREACHABLE_HOPS, first.getInfluence(),
                 (long) first.getHops(), (long) first.getTrustedFollowers()));
 
-        assertFalse(again.getNeo4jWritePubkeys().contains(PROVIDER));
+        assertFalse(again.getWritePubkeys().contains(PROVIDER));
         assertFalse(again.getChangedScorePubkeys().contains(PROVIDER));
     }
 
@@ -96,7 +96,7 @@ class DesignationOnlyStoredScoresTest {
                 (int) Constants.UNREACHABLE_HOPS, 0.3, (long) Constants.UNREACHABLE_HOPS, 0L, "IMPERSONATION"));
 
         assertEquals(0.0, result.getScorecards().get(PROVIDER).getInfluence());
-        assertTrue(result.getNeo4jClearPubkeys().contains(PROVIDER));
+        assertTrue(result.getClearPubkeys().contains(PROVIDER));
         assertTrue(result.getDroppedBelowCutoffPubkeys().contains(PROVIDER));
     }
 
@@ -104,7 +104,7 @@ class DesignationOnlyStoredScoresTest {
     void aKeyNeo4jHoldsNothingForIsWrittenAndPublished() {
         GrapeRankResult result = run(null);
 
-        assertTrue(result.getNeo4jWritePubkeys().contains(PROVIDER));
+        assertTrue(result.getWritePubkeys().contains(PROVIDER));
         assertTrue(result.getChangedScorePubkeys().contains(PROVIDER));
     }
 }

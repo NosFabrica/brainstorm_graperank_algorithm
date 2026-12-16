@@ -39,7 +39,6 @@ public class Main {
 
     private static final String[] QUEUE_NAMES = Scheduler.resolve();
     private static final String JOB_STARTED_QUEUE_NAME = "job_started_queue";
-    private static final String RESULTS_QUEUE_NAME = "results_message_queue";
 
     private static final String REDIS_HOST = System.getenv("REDIS_HOST");
     private static final int REDIS_PORT = Integer.parseInt(System.getenv("REDIS_PORT"));
@@ -223,7 +222,7 @@ public class Main {
         try {
             GrapeRankResult failure = new GrapeRankResult(null, null, 0.0, false, error);
             MessageQueueReturnValue msg = new MessageQueueReturnValue(failure, privateId);
-            redis.rpush(RESULTS_QUEUE_NAME, mapper.writeValueAsString(msg));
+            redis.rpush(ResultMessages.SUMMARY_QUEUE, mapper.writeValueAsString(msg));
             System.err.println("Pushed failure result for privateId " + privateId + ": " + error.getCode() + " - " + error.getMessage());
             return true;
         } catch (Exception e) {

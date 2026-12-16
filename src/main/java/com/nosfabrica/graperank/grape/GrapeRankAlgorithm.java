@@ -413,10 +413,10 @@ public class GrapeRankAlgorithm {
                 + (System.currentTimeMillis() - diffStartTime) / 1000.0 + " seconds");
 
         Map<Integer, ScoreCard> scorecards = graph.toScorecards(params.verifiedFollowersInfluenceCutoff());
-        List<Integer> neo4jWriteIds = neo4jWriteIds(scorecards, stored, Constants.PERSIST_FLOOR);
-        List<Integer> neo4jClearIds = neo4jClearIds(scorecards, stored, Constants.PERSIST_FLOOR);
-        System.out.println("TIMING neo4j write set: " + neo4jWriteIds.size() + " of " + scorecards.size()
-                + ", clear set: " + neo4jClearIds.size());
+        List<Integer> writeIds = writeIds(scorecards, stored, Constants.PERSIST_FLOOR);
+        List<Integer> clearIds = clearIds(scorecards, stored, Constants.PERSIST_FLOOR);
+        System.out.println("TIMING scorecard write set: " + writeIds.size() + " of " + scorecards.size()
+                + ", clear set: " + clearIds.size());
 
         long finalTime = System.currentTimeMillis() - startTime;
         System.out.println("Entire process took " + (finalTime) / 1000.0 + " seconds");
@@ -430,9 +430,9 @@ public class GrapeRankAlgorithm {
 
         IdGrapeRankResult result = new IdGrapeRankResult(
                 scorecards, rounds, finalTime / 1000.0, success, changedScoreIds, droppedBelowCutoffIds, error);
-        result.setNeo4jWriteIds(neo4jWriteIds);
-        result.setNeo4jClearIds(neo4jClearIds);
-        result.setNeo4jPersistFloor(Constants.PERSIST_FLOOR);
+        result.setWriteIds(writeIds);
+        result.setClearIds(clearIds);
+        result.setPersistFloor(Constants.PERSIST_FLOOR);
         return result;
     }
 
@@ -440,7 +440,7 @@ public class GrapeRankAlgorithm {
      * that have none stored. Influence is compared exactly: the dead zone already returned the
      * stored value for noise, and the stored value must follow every move past it, or the next
      * run's dead zone would measure from a stale value and flip the cutoffs back. */
-    static List<Integer> neo4jWriteIds(Map<Integer, ScoreCard> scorecards, Map<Integer, ReachableUser> stored,
+    static List<Integer> writeIds(Map<Integer, ScoreCard> scorecards, Map<Integer, ReachableUser> stored,
                                        double floor) {
         List<Integer> out = new ArrayList<>();
         for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
@@ -459,7 +459,7 @@ public class GrapeRankAlgorithm {
     }
 
     /** Scorecards at or below the persist floor that still have any score stored. */
-    static List<Integer> neo4jClearIds(Map<Integer, ScoreCard> scorecards, Map<Integer, ReachableUser> stored,
+    static List<Integer> clearIds(Map<Integer, ScoreCard> scorecards, Map<Integer, ReachableUser> stored,
                                        double floor) {
         List<Integer> out = new ArrayList<>();
         for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {

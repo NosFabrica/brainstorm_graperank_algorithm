@@ -85,9 +85,9 @@ final class PubkeyRun {
         GrapeRankResult named = new GrapeRankResult(cards, result.getRounds(), result.getDurationSeconds(),
                 result.isSuccess(), pubkeysOf(result.getChangedScoreIds()),
                 pubkeysOf(result.getDroppedBelowCutoffIds()), result.getError());
-        named.setNeo4jWritePubkeys(pubkeysOf(result.getNeo4jWriteIds()));
-        named.setNeo4jClearPubkeys(pubkeysOf(result.getNeo4jClearIds()));
-        named.setNeo4jPersistFloor(result.getNeo4jPersistFloor());
+        named.setWritePubkeys(pubkeysOf(result.getWriteIds()));
+        named.setClearPubkeys(pubkeysOf(result.getClearIds()));
+        named.setPersistFloor(result.getPersistFloor());
         return named;
     }
 

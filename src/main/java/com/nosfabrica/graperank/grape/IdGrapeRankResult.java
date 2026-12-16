@@ -17,8 +17,8 @@ public class IdGrapeRankResult extends GrapeRankResult {
     private final Map<Integer, ScoreCard> scorecardsById;
     private final List<Integer> changedScoreIds;
     private final List<Integer> droppedBelowCutoffIds;
-    private List<Integer> neo4jWriteIds;
-    private List<Integer> neo4jClearIds;
+    private List<Integer> writeIds;
+    private List<Integer> clearIds;
 
     public IdGrapeRankResult(Map<Integer, ScoreCard> scorecardsById, Integer rounds, double durationSeconds,
                              boolean success, List<Integer> changedScoreIds, List<Integer> droppedBelowCutoffIds,
@@ -26,7 +26,7 @@ public class IdGrapeRankResult extends GrapeRankResult {
         super(null, rounds, durationSeconds, success, error);
         setChangedScorePubkeys(null);
         setDroppedBelowCutoffPubkeys(null);
-        setNeo4jClearPubkeys(null);
+        setClearPubkeys(null);
         this.scorecardsById = scorecardsById;
         this.changedScoreIds = changedScoreIds;
         this.droppedBelowCutoffIds = droppedBelowCutoffIds;
@@ -54,21 +54,21 @@ public class IdGrapeRankResult extends GrapeRankResult {
         return droppedBelowCutoffIds;
     }
 
-    @JsonProperty("neo4jWriteIds")
-    public List<Integer> getNeo4jWriteIds() {
-        return neo4jWriteIds;
+    @JsonProperty("writeIds")
+    public List<Integer> getWriteIds() {
+        return writeIds;
     }
 
-    public void setNeo4jWriteIds(List<Integer> neo4jWriteIds) {
-        this.neo4jWriteIds = neo4jWriteIds;
+    public void setWriteIds(List<Integer> writeIds) {
+        this.writeIds = writeIds;
     }
 
-    @JsonProperty("neo4jClearIds")
-    public List<Integer> getNeo4jClearIds() {
-        return neo4jClearIds;
+    @JsonProperty("clearIds")
+    public List<Integer> getClearIds() {
+        return clearIds;
     }
 
-    public void setNeo4jClearIds(List<Integer> neo4jClearIds) {
-        this.neo4jClearIds = neo4jClearIds;
+    public void setClearIds(List<Integer> clearIds) {
+        this.clearIds = clearIds;
     }
 }

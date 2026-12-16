@@ -39,9 +39,9 @@ class ResultMessagesTest {
         cards.put(6, card(0.0001, 3, 0));
         cards.put(7, card(0.0, 999, 0));
         IdGrapeRankResult run = new IdGrapeRankResult(cards, 8, 1.5, true, List.of(2, 7), List.of(7), null);
-        run.setNeo4jWriteIds(List.of(2, 5));
-        run.setNeo4jClearIds(List.of(7));
-        run.setNeo4jPersistFloor(0.0001);
+        run.setWriteIds(List.of(2, 5));
+        run.setClearIds(List.of(7));
+        run.setPersistFloor(0.0001);
         run.setObserver(OBSERVER);
         return run;
     }
@@ -59,7 +59,7 @@ class ResultMessagesTest {
     @Test
     void everyQueueGetsAMessageNamingTheObserver() throws Exception {
         Map<String, String> messages = ResultMessages.of(run(), 0.02, List.of(), false);
-        assertEquals(List.of("results_message_queue", "nostr_results_message_queue", "write_neo4j_message_queue"),
+        assertEquals(List.of("run:summary", "run:assertions", "run:scorecards"),
                 new ArrayList<>(messages.keySet()));
         for (String json : messages.values()) {
             JsonNode result = new ObjectMapper().readTree(json).get("result");
@@ -70,7 +70,7 @@ class ResultMessagesTest {
 
     @Test
     void theResultsQueueGetsCountsAndNoCards() throws Exception {
-        JsonNode result = message(ResultMessages.RESULTS_QUEUE, false, List.of());
+        JsonNode result = message(ResultMessages.SUMMARY_QUEUE, false, List.of());
         assertFalse(result.has("scorecardsById"));
         JsonNode counts = result.get("countValues");
         assertEquals("{\"0\":1}", counts.get("high").toString());
@@ -84,13 +84,13 @@ class ResultMessagesTest {
 
     @Test
     void aCompromisedUserIsCountedInNoTier() throws Exception {
-        JsonNode counts = message(ResultMessages.RESULTS_QUEUE, false, List.of(2)).get("countValues");
+        JsonNode counts = message(ResultMessages.SUMMARY_QUEUE, false, List.of(2)).get("countValues");
         assertEquals("{}", counts.get("medium_high").toString());
     }
 
     @Test
     void thePublishQueueGetsEveryCardTheServerCouldPublish() throws Exception {
-        JsonNode result = message(ResultMessages.PUBLISH_QUEUE, false, List.of());
+        JsonNode result = message(ResultMessages.ASSERTIONS_QUEUE, false, List.of());
         assertEquals(Set.of("1", "2", "3", "4"), cards(result));
         assertEquals("[2]", result.get("changedScoreIds").toString());
         assertEquals(0.02, result.get("publishCutoff").asDouble());
@@ -98,17 +98,17 @@ class ResultMessagesTest {
 
     @Test
     void theScoresQueueGetsOnlyWhatChanged() throws Exception {
-        JsonNode result = message(ResultMessages.SCORES_QUEUE, false, List.of());
+        JsonNode result = message(ResultMessages.SCORECARDS_QUEUE, false, List.of());
         assertEquals(Set.of("2", "5"), cards(result));
-        assertEquals("[7]", result.get("neo4jClearIds").toString());
+        assertEquals("[7]", result.get("clearIds").toString());
         assertFalse(result.get("fullScores").asBoolean());
     }
 
     @Test
     void aFullRequestGetsEveryScoreAboveTheFloor() throws Exception {
-        JsonNode result = message(ResultMessages.SCORES_QUEUE, true, List.of());
+        JsonNode result = message(ResultMessages.SCORECARDS_QUEUE, true, List.of());
         assertEquals(Set.of("1", "2", "3", "4", "5"), cards(result));
-        assertEquals("[7]", result.get("neo4jClearIds").toString());
+        assertEquals("[7]", result.get("clearIds").toString());
         assertTrue(result.get("fullScores").asBoolean());
     }
 

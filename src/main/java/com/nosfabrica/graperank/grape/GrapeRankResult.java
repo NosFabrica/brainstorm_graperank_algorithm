@@ -16,11 +16,11 @@ public class GrapeRankResult {
     private List<String> changedScorePubkeys = Collections.emptyList();
     private List<String> droppedBelowCutoffPubkeys = Collections.emptyList();
     // Null = not computed; the server then writes every scorecard.
-    private List<String> neo4jWritePubkeys;
+    private List<String> writePubkeys;
     // Stored scores now at or below the persist floor: the server clears them.
-    private List<String> neo4jClearPubkeys = Collections.emptyList();
+    private List<String> clearPubkeys = Collections.emptyList();
     // Null = an older worker: no floor, the server writes every scorecard in full mode.
-    private Double neo4jPersistFloor;
+    private Double persistFloor;
     private GrapeRankError error;
 
     public GrapeRankResult(Map<String, ScoreCard> scorecards, Integer rounds, double durationSeconds, boolean success) {
@@ -67,28 +67,28 @@ public class GrapeRankResult {
         this.droppedBelowCutoffPubkeys = droppedBelowCutoffPubkeys;
     }
 
-    public List<String> getNeo4jWritePubkeys() {
-        return neo4jWritePubkeys;
+    public List<String> getWritePubkeys() {
+        return writePubkeys;
     }
 
-    public void setNeo4jWritePubkeys(List<String> neo4jWritePubkeys) {
-        this.neo4jWritePubkeys = neo4jWritePubkeys;
+    public void setWritePubkeys(List<String> writePubkeys) {
+        this.writePubkeys = writePubkeys;
     }
 
-    public List<String> getNeo4jClearPubkeys() {
-        return neo4jClearPubkeys;
+    public List<String> getClearPubkeys() {
+        return clearPubkeys;
     }
 
-    public void setNeo4jClearPubkeys(List<String> neo4jClearPubkeys) {
-        this.neo4jClearPubkeys = neo4jClearPubkeys;
+    public void setClearPubkeys(List<String> clearPubkeys) {
+        this.clearPubkeys = clearPubkeys;
     }
 
-    public Double getNeo4jPersistFloor() {
-        return neo4jPersistFloor;
+    public Double getPersistFloor() {
+        return persistFloor;
     }
 
-    public void setNeo4jPersistFloor(Double neo4jPersistFloor) {
-        this.neo4jPersistFloor = neo4jPersistFloor;
+    public void setPersistFloor(Double persistFloor) {
+        this.persistFloor = persistFloor;
     }
 
     public Map<String, ScoreCard> getScorecards() {
