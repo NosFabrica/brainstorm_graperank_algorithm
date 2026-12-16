@@ -291,6 +291,7 @@ public class Main {
 
 
             IdGrapeRankResult result;
+            List<Integer> compromisedIds;
             try (graph) {
                 List<String> pubkeys = new ArrayList<>(designatedPubkeys);
                 pubkeys.addAll(compromisedPubkeys);
@@ -302,8 +303,9 @@ public class Main {
                     return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS,
                             "The Observer is not in the graph"));
                 }
+                compromisedIds = idsOf(compromisedPubkeys, ids, "compromised");
                 result = new GrapeRankAlgorithm(graph, postgresHelper).graperankAllSteps(observerId, params,
-                        idsOf(designatedPubkeys, ids, "designated"), idsOf(compromisedPubkeys, ids, "compromised"));
+                        idsOf(designatedPubkeys, ids, "designated"), compromisedIds);
                 result.setObserver(observer);
             } catch (Exception e) {
                 System.err.println("Algorithm failed for privateId " + privateId + ", marking FAILED: " + e.getMessage());
@@ -312,10 +314,12 @@ public class Main {
             }
 
 
-            MessageQueueReturnValue finalMessage = new MessageQueueReturnValue(result, privateId);
-            String finalJson = mapper.writeValueAsString(finalMessage);
-
-            ResultPayload.publish(redis, privateId, finalJson);
+            long publishStart = System.currentTimeMillis();
+            Map<String, String> messages = ResultMessages.of(result, params.verifiedFollowersInfluenceCutoff(),
+                    compromisedIds, RequestFields.flag(parsed, "full_scores"));
+            ResultPayload.publish(redis, privateId, messages);
+            System.out.println("TIMING result messages took "
+                    + (System.currentTimeMillis() - publishStart) / 1000.0 + " seconds");
 
             System.out.println("Finished processing: " + privateId);
             return true;

@@ -42,6 +42,12 @@ final class RequestFields {
         return node == null || node.isNull() ? null : node.asText();
     }
 
+    /** An optional flag; absent or null is false. */
+    static boolean flag(JsonNode request, String field) {
+        JsonNode node = request.get(field);
+        return node != null && node.asBoolean(false);
+    }
+
     /** True when the Observer's own key is on the compromised list: the run is refused. */
     static boolean observerIsCompromised(String observer, List<String> compromisedPubkeys) {
         return compromisedPubkeys.contains(observer);

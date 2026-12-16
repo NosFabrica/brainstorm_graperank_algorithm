@@ -25,10 +25,17 @@ else Neo4j (`GraphChoice`; an admin request can name one with `worker_graph`). E
    one range, no join). The five `SCORECARD_DB_*` settings are required; without them the worker
    refuses to start.
 
-The result message names users by User id (`IdGrapeRankResult`): `observer` (the pubkey, once),
-`scorecardsById` keyed by the Observee's id with no `observer`, `observee` or `context` on a card,
-and `changedScoreIds`, `droppedBelowCutoffIds`, `neo4jWriteIds`, `neo4jClearIds`. The server turns
-it back into the pubkey form as it reads it. A scored user without an id fails the run.
+Each result queue gets its own message, holding only what its consumer acts on (`ResultMessages`).
+All carry `observer` (the one pubkey) and `success`; everyone else is named by User id, and
+`scorecardsById` cards carry no `observer`, `observee` or `context`.
+
+| Queue | Carries |
+|---|---|
+| `results_message_queue` | `countValues` (tier counts, `TierCounts`), `rounds`, `duration_seconds`, `error` |
+| `nostr_results_message_queue` | cards at or near `publishCutoff` and up, `changedScoreIds` |
+| `write_neo4j_message_queue` | cards to store (the changed ones, or every one above the persist floor when the request has `full_scores`: `fullScores`), `neo4jClearIds` |
+
+A run that failed sends one inline message, to `results_message_queue` only.
 
 ## Adding a new GrapeRank param
 

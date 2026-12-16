@@ -383,7 +383,7 @@ public class GrapeRankAlgorithm {
         long diffStartTime = System.currentTimeMillis();
         List<Integer> changedScoreIds = new ArrayList<>();
         List<Integer> droppedBelowCutoffIds = new ArrayList<>();
-        double cutoff = 0.02;
+        double cutoff = Constants.PUBLISH_CUTOFF;
 
         for (int i = 0; i < n; i++) {
             int id = graph.userIds[i];

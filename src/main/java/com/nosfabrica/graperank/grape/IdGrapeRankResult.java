@@ -8,11 +8,8 @@ import java.util.Map;
 
 /**
  * A run's result, users named by User id. The Observer's pubkey is carried once; each Scorecard
- * is keyed by the Observee's id and names no one. The server turns it back into
- * [GrapeRankResult]'s shape when it reads the message.
- *
- * Its field names differ from [GrapeRankResult]'s on purpose (`scorecardsById`, `…Ids`): the
- * server tells the two apart by them, and an id is never read as a pubkey.
+ * is keyed by the Observee's id and names no one. Not sent as is: ResultMessages picks each
+ * queue's part of it.
  */
 public class IdGrapeRankResult extends GrapeRankResult {
 
