@@ -6,10 +6,12 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import redis.clients.jedis.Jedis;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,9 +56,11 @@ class SnapshotBuilderTest {
         return new SnapshotBuilder(store, source, gapMillis);
     }
 
-    private GraphArrays graph() {
+    private Path graph(Path dir) throws IOException {
         loads.incrementAndGet();
-        return SnapshotFileTest.sample();
+        Path file = dir.resolve("tmp-" + UUID.randomUUID() + ".bin");
+        SnapshotFile.write(SnapshotFileTest.sample(), file, 0, 0);
+        return file;
     }
 
     private List<Path> files() throws Exception {
@@ -92,10 +96,10 @@ class SnapshotBuilderTest {
         store.requestRefresh();
         CountDownLatch building = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        SnapshotBuilder.Source slow = () -> {
+        SnapshotBuilder.Source slow = dir -> {
             building.countDown();
             release.await(10, TimeUnit.SECONDS);
-            return graph();
+            return graph(dir);
         };
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
@@ -115,10 +119,10 @@ class SnapshotBuilderTest {
     @Test
     void aRequestDuringABuildLeadsToExactlyOneMore() throws Exception {
         store.requestRefresh();
-        SnapshotBuilder askingAgain = builder(0, () -> {
+        SnapshotBuilder askingAgain = builder(0, dir -> {
             store.requestRefresh();
             store.requestRefresh();
-            return graph();
+            return graph(dir);
         });
         assertTrue(askingAgain.tick());
         assertTrue(builder(0, this::graph).tick());
@@ -162,7 +166,7 @@ class SnapshotBuilderTest {
     @Test
     void aFailedBuildAsksAgain() {
         store.requestRefresh();
-        assertThrows(IllegalStateException.class, () -> builder(0, () -> {
+        assertThrows(IllegalStateException.class, () -> builder(0, dir -> {
             throw new IllegalStateException("neo4j down");
         }).tick());
         try (Jedis jedis = redis()) {

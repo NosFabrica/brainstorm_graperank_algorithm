@@ -19,32 +19,18 @@ public final class SnapshotFile {
     static final int MAGIC = 0x50534752;
     static final int VERSION = 1;
     static final int HEADER_BYTES = 4096;
+    private static final int BUILT_AT_POSITION = 16;
 
     private SnapshotFile() {}
 
-    /** Writes `graph` to `file`, which must not exist, and forces it to disk. */
+    /** Writes `graph` to `file`, which must not exist, and forces it to disk. The reference for
+     * {@link StreamingSnapshotWriter}, which builds the real files. */
     public static void write(GraphArrays graph, Path file, long generation, long builtAtMillis) throws IOException {
         int n = graph.userCount();
         Section[] sections = Section.values();
-        long[] positions = new long[sections.length];
-        long at = HEADER_BYTES;
-        for (int s = 0; s < sections.length; s++) {
-            positions[s] = at;
-            at += ((long) n + 1 + graph.members()[s].length) * Integer.BYTES;
-        }
-        long nip05Position = at;
-        long fileLength = nip05Position + n;
-
-        ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-        header.putInt(MAGIC).putInt(VERSION).putLong(fileLength).putLong(builtAtMillis).putLong(generation)
-                .putInt(n).putInt(sections.length);
-        for (int s = 0; s < sections.length; s++) header.putLong(positions[s]).putInt(graph.members()[s].length).putInt(0);
-        header.putLong(nip05Position).putInt(GraphArrays.NIP05_STATUSES.size());
-        for (String status : GraphArrays.NIP05_STATUSES) {
-            byte[] name = status.getBytes(StandardCharsets.UTF_8);
-            header.putInt(name.length).put(name);
-        }
-        header.clear();
+        int[] memberCounts = new int[sections.length];
+        for (int s = 0; s < sections.length; s++) memberCounts[s] = graph.members()[s].length;
+        ByteBuffer header = Layout.of(n, memberCounts).header(generation, builtAtMillis);
 
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
             ByteBuffer buffer = ByteBuffer.allocateDirect(1 << 20).order(ByteOrder.LITTLE_ENDIAN);
@@ -60,6 +46,47 @@ public final class SnapshotFile {
             }
             while (header.hasRemaining()) channel.write(header, header.position());
             channel.force(true);
+        }
+    }
+
+    /** Sets a written file's generation and built-at, and forces the file to disk. */
+    static void stamp(Path file, long generation, long builtAtMillis) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            ByteBuffer stamp = ByteBuffer.allocate(2 * Long.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+            stamp.putLong(builtAtMillis).putLong(generation).flip();
+            while (stamp.hasRemaining()) channel.write(stamp, BUILT_AT_POSITION + stamp.position());
+            channel.force(true);
+        }
+    }
+
+    /** Where everything goes, given the user count and the member count per section. */
+    record Layout(int userCount, int[] memberCounts, long[] positions, long nip05Position) {
+
+        static Layout of(int userCount, int[] memberCounts) {
+            long[] positions = new long[memberCounts.length];
+            long at = HEADER_BYTES;
+            for (int s = 0; s < memberCounts.length; s++) {
+                positions[s] = at;
+                at += ((long) userCount + 1 + memberCounts[s]) * Integer.BYTES;
+            }
+            return new Layout(userCount, memberCounts, positions, at);
+        }
+
+        long position(Section section) {
+            return positions[section.ordinal()];
+        }
+
+        ByteBuffer header(long generation, long builtAtMillis) {
+            ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+            header.putInt(MAGIC).putInt(VERSION).putLong(nip05Position + userCount).putLong(builtAtMillis).putLong(generation)
+                    .putInt(userCount).putInt(positions.length);
+            for (int s = 0; s < positions.length; s++) header.putLong(positions[s]).putInt(memberCounts[s]).putInt(0);
+            header.putLong(nip05Position).putInt(GraphArrays.NIP05_STATUSES.size());
+            for (String status : GraphArrays.NIP05_STATUSES) {
+                byte[] name = status.getBytes(StandardCharsets.UTF_8);
+                header.putInt(name.length).put(name);
+            }
+            return header.clear();
         }
     }
 

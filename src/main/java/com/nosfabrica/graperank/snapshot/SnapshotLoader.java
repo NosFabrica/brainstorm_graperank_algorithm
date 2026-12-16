@@ -6,18 +6,21 @@ import org.neo4j.driver.Session;
 import org.neo4j.driver.Value;
 import org.neo4j.driver.Values;
 
-import java.util.ArrayList;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Arrays;
-import java.util.List;
+import java.util.Deque;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * Reads the whole graph from Neo4j into {@link GraphArrays}: id ranges over several sessions,
- * found through the `user_id` constraint. Nodes without a `user_id`, and edges to or from them,
- * are left out and counted. Users added after the load began are left out too: the id space is fixed first.
+ * Writes the whole graph from Neo4j to a snapshot file: id ranges over several sessions, found
+ * through the `user_id` constraint, of which only a few are on the heap at a time. Nodes without
+ * a `user_id`, and edges to or from them, are left out and counted. Users added after the load
+ * began are left out too: the id space is fixed first.
  */
 public final class SnapshotLoader {
 
@@ -44,16 +47,17 @@ public final class SnapshotLoader {
         this.idsPerQuery = idsPerQuery;
     }
 
-    public GraphArrays load() throws InterruptedException {
+    /** The snapshot as a new temporary file in `dir`, for {@link SnapshotFile#stamp}. */
+    public Path build(Path dir) throws IOException, InterruptedException {
         try (Session session = driver.session()) {
             Value max = session.run("MATCH (u:NostrUser) WHERE u.user_id IS NOT NULL RETURN max(u.user_id) AS id")
                     .single().get("id");
-            return load(max.isNull() ? 0 : max.asInt() + 1);
+            return build(dir, max.isNull() ? 0 : max.asInt() + 1);
         }
     }
 
-    /** Loads ids below `userCount`; members at or above it are dropped. */
-    GraphArrays load(int userCount) throws InterruptedException {
+    /** Reads ids below `userCount`; members at or above it are dropped. */
+    Path build(Path dir, int userCount) throws IOException, InterruptedException {
         long start = System.nanoTime();
         long withoutId;
         try (Session session = driver.session()) {
@@ -61,63 +65,38 @@ public final class SnapshotLoader {
                     .single().get("n").asLong();
         }
 
-        List<Chunk> chunks = new ArrayList<>();
         ExecutorService pool = Executors.newFixedThreadPool(sessions);
-        try {
-            List<Future<Chunk>> futures = new ArrayList<>();
-            for (int lo = 0; lo < userCount; lo += idsPerQuery) {
-                int low = lo;
-                int high = (int) Math.min((long) lo + idsPerQuery, userCount);
-                futures.add(pool.submit(() -> readRange(low, high, userCount)));
+        try (StreamingSnapshotWriter writer = new StreamingSnapshotWriter(dir, userCount)) {
+            Deque<Future<Chunk>> inFlight = new ArrayDeque<>();
+            int next = 0;
+            while (next < userCount || !inFlight.isEmpty()) {
+                while (next < userCount && inFlight.size() < 2 * sessions) {
+                    int low = next;
+                    int high = (int) Math.min((long) low + idsPerQuery, userCount);
+                    inFlight.add(pool.submit(() -> readRange(low, high, userCount)));
+                    next = high;
+                }
+                Chunk chunk = inFlight.remove().get();
+                for (int c = 0; c < LOADED.length; c++) writer.append(LOADED[c], chunk.counts[c], chunk.members[c].values);
+                writer.appendNip05(chunk.nip05);
             }
-            for (Future<Chunk> future : futures) chunks.add(future.get());
+            Path file = writer.finish();
+            StringBuilder counts = new StringBuilder();
+            for (Section section : Section.values()) {
+                counts.append(' ').append(section.name().toLowerCase()).append('=').append(writer.memberCount(section));
+            }
+            System.out.printf("Graph snapshot loaded in %.1f s: %d user ids,%s; %d nodes without user_id left out%n",
+                    (System.nanoTime() - start) / 1e9, userCount, counts, withoutId);
+            return file;
         } catch (ExecutionException e) {
             throw new IllegalStateException("Graph snapshot load failed", e.getCause());
         } finally {
             pool.shutdownNow();
         }
-
-        int sectionCount = Section.values().length;
-        int[][] offsets = new int[sectionCount][];
-        int[][] members = new int[sectionCount][];
-        byte[] nip05 = new byte[userCount];
-        for (int c = 0; c < LOADED.length; c++) {
-            long total = 0;
-            for (Chunk chunk : chunks) total += chunk.members[c].size;
-            if (total > Integer.MAX_VALUE - 8) throw new IllegalStateException(LOADED[c] + " has " + total + " edges, more than a section holds");
-            int[] sectionOffsets = new int[userCount + 1];
-            int[] sectionMembers = new int[(int) total];
-            int at = 0;
-            for (Chunk chunk : chunks) {
-                for (int i = 0; i < chunk.counts[c].length; i++) {
-                    sectionOffsets[chunk.lo + i + 1] = sectionOffsets[chunk.lo + i] + chunk.counts[c][i];
-                }
-                System.arraycopy(chunk.members[c].values, 0, sectionMembers, at, chunk.members[c].size);
-                at += chunk.members[c].size;
-            }
-            offsets[LOADED[c].ordinal()] = sectionOffsets;
-            members[LOADED[c].ordinal()] = sectionMembers;
-        }
-        for (Chunk chunk : chunks) System.arraycopy(chunk.nip05, 0, nip05, chunk.lo, chunk.nip05.length);
-        chunks.clear();
-
-        int followers = Section.FOLLOWERS.ordinal();
-        int[][] follows = GraphArrays.invert(userCount, offsets[followers], members[followers]);
-        offsets[Section.FOLLOWS.ordinal()] = follows[0];
-        members[Section.FOLLOWS.ordinal()] = follows[1];
-
-        GraphArrays graph = new GraphArrays(userCount, offsets, members, nip05);
-        StringBuilder counts = new StringBuilder();
-        for (Section section : Section.values()) {
-            counts.append(' ').append(section.name().toLowerCase()).append('=').append(members[section.ordinal()].length);
-        }
-        System.out.printf("Graph snapshot loaded in %.1f s: %d user ids,%s; %d nodes without user_id left out%n",
-                (System.nanoTime() - start) / 1e9, userCount, counts, withoutId);
-        return graph;
     }
 
     private Chunk readRange(int lo, int hi, int userCount) {
-        Chunk chunk = new Chunk(lo, hi - lo);
+        Chunk chunk = new Chunk(hi - lo);
         try (Session session = driver.session()) {
             session.executeRead(tx -> {
                 var result = tx.run(RANGE_QUERY, Values.parameters(
@@ -139,13 +118,11 @@ public final class SnapshotLoader {
 
     /** One id range's lists, appended in id order. */
     private static final class Chunk {
-        final int lo;
         final int[][] counts;
         final IntList[] members;
         final byte[] nip05;
 
-        Chunk(int lo, int ids) {
-            this.lo = lo;
+        Chunk(int ids) {
             this.counts = new int[LOADED.length][ids];
             this.members = new IntList[LOADED.length];
             for (int c = 0; c < LOADED.length; c++) members[c] = new IntList();

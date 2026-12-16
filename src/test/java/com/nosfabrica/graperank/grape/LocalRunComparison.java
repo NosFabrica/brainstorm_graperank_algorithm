@@ -69,9 +69,8 @@ class LocalRunComparison {
                 System.getenv("COMPARE_PG_PASSWORD"));
         try (Neo4jHelper graph = new Neo4jHelper(System.getenv("COMPARE_NEO4J"), "neo4j", System.getenv("COMPARE_NEO4J_PASSWORD"))) {
             int observerId = postgres.idsOf(List.of(observer)).get(observer);
-            java.nio.file.Path file = java.nio.file.Files.createTempDirectory("snapshot").resolve("graph.bin");
-            com.nosfabrica.graperank.snapshot.SnapshotFile.write(
-                    new com.nosfabrica.graperank.snapshot.SnapshotLoader(graph.driver(), 8, 5000).load(), file, 1, 0);
+            java.nio.file.Path file = new com.nosfabrica.graperank.snapshot.SnapshotLoader(graph.driver(), 8, 5000)
+                    .build(java.nio.file.Files.createTempDirectory("snapshot"));
             var snapshot = com.nosfabrica.graperank.snapshot.GraphSnapshot.open(file);
             com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
             String expected = null;
