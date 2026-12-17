@@ -118,12 +118,12 @@ class WriteSetTest {
 
     @Test
     void aFirstRunWritesEveryScorecardAboveTheFloor() {
-        GrapeRankResult result = new PubkeyRun(
+        PubkeyResult result = new PubkeyRun(
                 observer -> Map.of("observer", new ReachableUser(0, null, null, null), "near", new ReachableUser(1, null, null, null)),
                 new NoEdges()).graperankAllSteps("observer");
-        long above = result.getScorecards().values().stream().filter(c -> c.getInfluence() > FLOOR).count();
-        assertEquals(above, result.getWritePubkeys().size());
-        assertEquals(FLOOR, result.getPersistFloor());
+        long above = result.scorecards().values().stream().filter(c -> c.getInfluence() > FLOOR).count();
+        assertEquals(above, result.writePubkeys().size());
+        assertEquals(FLOOR, result.persistFloor());
     }
 
     private static final class NoEdges implements PubkeyRelationshipsCache {

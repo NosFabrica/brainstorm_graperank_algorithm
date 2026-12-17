@@ -235,7 +235,7 @@ public class GrapeRankAlgorithm {
         return chunks;
     }
 
-    public IdGrapeRankResult graperankAllSteps(int observer) {
+    public GrapeRankResult graperankAllSteps(int observer) {
         return graperankAllSteps(observer, Constants.DEFAULT_PARAMS, List.of(), List.of());
     }
 
@@ -252,7 +252,7 @@ public class GrapeRankAlgorithm {
      * `compromised`: keys brainstorm_server marks compromised. Each is held at Influence 0 (see
      * {@link ScoreGraph#compromise}), so nothing it rates counts, even when the Observer designated
      * it. The Observer itself is never zeroed: a run is its own perspective. */
-    public IdGrapeRankResult graperankAllSteps(int observer, GrapeRankParams params,
+    public GrapeRankResult graperankAllSteps(int observer, GrapeRankParams params,
                                                Collection<Integer> designated, Collection<Integer> compromised) {
         long startTime = System.currentTimeMillis();
 
@@ -428,12 +428,8 @@ public class GrapeRankAlgorithm {
                 ? null
                 : new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "Observer is not connected to any other users in the graph");
 
-        IdGrapeRankResult result = new IdGrapeRankResult(
-                scorecards, rounds, finalTime / 1000.0, success, changedScoreIds, droppedBelowCutoffIds, error);
-        result.setWriteIds(writeIds);
-        result.setClearIds(clearIds);
-        result.setPersistFloor(Constants.PERSIST_FLOOR);
-        return result;
+        return new GrapeRankResult(scorecards, rounds, finalTime / 1000.0, success, changedScoreIds,
+                droppedBelowCutoffIds, writeIds, clearIds, Constants.PERSIST_FLOOR, error);
     }
 
     /** Scorecards above the persist floor whose persisted fields differ from what is stored, or

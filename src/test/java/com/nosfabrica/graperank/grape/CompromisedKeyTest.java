@@ -94,7 +94,7 @@ class CompromisedKeyTest {
         };
         return new PubkeyRun(graph, cache)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, designatedByObserver, compromised)
-                .getScorecards();
+                .scorecards();
     }
 
     private static Map<String, ScoreCard> run(Collection<String> compromised) {

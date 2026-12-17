@@ -30,7 +30,7 @@ class DesignationOnlyStoredScoresTest {
     private static final List<String> FRIENDS = List.of("f1", "f2", "f3", "f4", "f5");
     private static final String PROVIDER = "provider";
 
-    private static GrapeRankResult run(ReachableUser providerStored) {
+    private static PubkeyResult run(ReachableUser providerStored) {
         PubkeyGraphDB graph = new PubkeyGraphDB() {
             @Override
             public Map<String, ReachableUser> getReachableUsers(String observer) {
@@ -79,32 +79,32 @@ class DesignationOnlyStoredScoresTest {
 
     @Test
     void anUnchangedKeyIsNeitherRewrittenNorRepublished() {
-        ScoreCard first = run(null).getScorecards().get(PROVIDER);
+        ScoreCard first = run(null).scorecards().get(PROVIDER);
         assertTrue(Math.round(first.getInfluence() * 100.0) / 100.0 >= 0.02, "above the publish cutoff");
 
-        GrapeRankResult again = run(new ReachableUser(
+        PubkeyResult again = run(new ReachableUser(
                 (int) Constants.UNREACHABLE_HOPS, first.getInfluence(),
                 (long) first.getHops(), (long) first.getTrustedFollowers()));
 
-        assertFalse(again.getWritePubkeys().contains(PROVIDER));
-        assertFalse(again.getChangedScorePubkeys().contains(PROVIDER));
+        assertFalse(again.writePubkeys().contains(PROVIDER));
+        assertFalse(again.changedScorePubkeys().contains(PROVIDER));
     }
 
     @Test
     void aZeroedKeyIsClearedAndDropped() {
-        GrapeRankResult result = run(new ReachableUser(
+        PubkeyResult result = run(new ReachableUser(
                 (int) Constants.UNREACHABLE_HOPS, 0.3, (long) Constants.UNREACHABLE_HOPS, 0L, "IMPERSONATION"));
 
-        assertEquals(0.0, result.getScorecards().get(PROVIDER).getInfluence());
-        assertTrue(result.getClearPubkeys().contains(PROVIDER));
-        assertTrue(result.getDroppedBelowCutoffPubkeys().contains(PROVIDER));
+        assertEquals(0.0, result.scorecards().get(PROVIDER).getInfluence());
+        assertTrue(result.clearPubkeys().contains(PROVIDER));
+        assertTrue(result.droppedBelowCutoffPubkeys().contains(PROVIDER));
     }
 
     @Test
     void aKeyNeo4jHoldsNothingForIsWrittenAndPublished() {
-        GrapeRankResult result = run(null);
+        PubkeyResult result = run(null);
 
-        assertTrue(result.getWritePubkeys().contains(PROVIDER));
-        assertTrue(result.getChangedScorePubkeys().contains(PROVIDER));
+        assertTrue(result.writePubkeys().contains(PROVIDER));
+        assertTrue(result.changedScorePubkeys().contains(PROVIDER));
     }
 }

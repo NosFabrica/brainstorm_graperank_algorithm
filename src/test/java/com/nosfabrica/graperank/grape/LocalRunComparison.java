@@ -29,10 +29,10 @@ class LocalRunComparison {
             Map<Integer, StoredScore> stored = postgres.scoresOf(observerId);
             int passes = Integer.parseInt(System.getenv().getOrDefault("COMPARE_PASSES", "2"));
             for (int pass = 1; pass <= passes; pass++) {
-                IdGrapeRankResult result = new GrapeRankAlgorithm(new Neo4jWorkerGraph(graph, 8), postgres).graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
+                GrapeRankResult result = new GrapeRankAlgorithm(new Neo4jWorkerGraph(graph, 8), postgres).graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
                 int compared = 0, differ = 0, differ001 = 0, hopsDiffer = 0, notStored = 0;
                 double max = 0;
-                for (Map.Entry<Integer, ScoreCard> entry : result.getScorecardsById().entrySet()) {
+                for (Map.Entry<Integer, ScoreCard> entry : result.scorecardsById().entrySet()) {
                     StoredScore before = stored.get(entry.getKey());
                     if (before == null || before.influence() == null) {
                         notStored++;
@@ -47,14 +47,14 @@ class LocalRunComparison {
                 }
                 if (System.getenv("COMPARE_DUMP") != null) {
                     try (java.io.PrintWriter out = new java.io.PrintWriter(System.getenv("COMPARE_DUMP"))) {
-                        out.println("# rounds " + result.getRounds());
-                        result.getScorecardsById().forEach((id, c) -> out.println(id + "\t" + c.getInfluence() + "\t" + c.getHops() + "\t" + c.getTrustedFollowers()));
+                        out.println("# rounds " + result.rounds());
+                        result.scorecardsById().forEach((id, c) -> out.println(id + "\t" + c.getInfluence() + "\t" + c.getHops() + "\t" + c.getTrustedFollowers()));
                     } catch (java.io.FileNotFoundException e) {
                         throw new IllegalStateException(e);
                     }
                 }
                 System.out.printf("COMPARE pass %d: %d scorecards, %d rounds, %.2f s; vs stored: %d compared, %d differ, %d by > 0.01, max %.5f, hops differ %d, %d not stored%n",
-                        pass, result.getScorecardsById().size(), result.getRounds(), result.getDurationSeconds(),
+                        pass, result.scorecardsById().size(), result.rounds(), result.durationSeconds(),
                         compared, differ, differ001, max, hopsDiffer, notStored);
             }
         }
@@ -75,19 +75,22 @@ class LocalRunComparison {
             com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
             String expected = null;
             for (int pass = 1; pass <= 2; pass++) {
-                IdGrapeRankResult fromNeo4j = new GrapeRankAlgorithm(new Neo4jWorkerGraph(graph, 8), postgres)
+                GrapeRankResult fromNeo4j = new GrapeRankAlgorithm(new Neo4jWorkerGraph(graph, 8), postgres)
                         .graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
-                IdGrapeRankResult fromSnapshot = new GrapeRankAlgorithm(
+                GrapeRankResult fromSnapshot = new GrapeRankAlgorithm(
                         new com.nosfabrica.graperank.snapshot.SnapshotWorkerGraph(snapshot, 4), postgres)
                         .graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
                 System.out.printf("COMPARE pass %d: neo4j %.2f s, snapshot %.2f s%n", pass,
-                        fromNeo4j.getDurationSeconds(), fromSnapshot.getDurationSeconds());
-                fromNeo4j.setDurationSeconds(0);
-                fromSnapshot.setDurationSeconds(0);
-                expected = mapper.writeValueAsString(fromNeo4j);
-                org.junit.jupiter.api.Assertions.assertEquals(expected, mapper.writeValueAsString(fromSnapshot));
+                        fromNeo4j.durationSeconds(), fromSnapshot.durationSeconds());
+                expected = untimed(mapper, fromNeo4j);
+                org.junit.jupiter.api.Assertions.assertEquals(expected, untimed(mapper, fromSnapshot));
             }
             System.out.println("COMPARE snapshot equals neo4j: " + expected.length() + " bytes of result");
         }
+    }
+
+    private static String untimed(com.fasterxml.jackson.databind.ObjectMapper mapper, GrapeRankResult result) {
+        return mapper.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(result)
+                .without("durationSeconds").toString();
     }
 }

@@ -57,38 +57,35 @@ final class PubkeyRun {
         return Comparator.comparingInt(this::idOf);
     }
 
-    GrapeRankResult graperankAllSteps(String observer) {
+    PubkeyResult graperankAllSteps(String observer) {
         return graperankAllSteps(observer, Constants.DEFAULT_PARAMS);
     }
 
-    GrapeRankResult graperankAllSteps(String observer, GrapeRankParams params) {
+    PubkeyResult graperankAllSteps(String observer, GrapeRankParams params) {
         return graperankAllSteps(observer, params, List.of());
     }
 
-    GrapeRankResult graperankAllSteps(String observer, GrapeRankParams params, Collection<String> designated) {
+    PubkeyResult graperankAllSteps(String observer, GrapeRankParams params, Collection<String> designated) {
         return graperankAllSteps(observer, params, designated, List.of());
     }
 
-    GrapeRankResult graperankAllSteps(String observer, GrapeRankParams params, Collection<String> designated,
-                                      Collection<String> compromised) {
+    PubkeyResult graperankAllSteps(String observer, GrapeRankParams params, Collection<String> designated,
+                                   Collection<String> compromised) {
         int observerId = idOf(observer);
         Graph graph = new Graph(observer);
-        IdGrapeRankResult result = new GrapeRankAlgorithm(graph, graph)
+        GrapeRankResult result = new GrapeRankAlgorithm(graph, graph)
                 .graperankAllSteps(observerId, params, idsOf(designated), idsOf(compromised));
         Map<String, ScoreCard> cards = new LinkedHashMap<>();
-        result.getScorecardsById().forEach((id, card) -> {
+        result.scorecardsById().forEach((id, card) -> {
             card.setObserver(observer);
             card.setObservee(pubkeyOf(id));
             card.setContext("not a bot");
             cards.put(pubkeyOf(id), card);
         });
-        GrapeRankResult named = new GrapeRankResult(cards, result.getRounds(), result.getDurationSeconds(),
-                result.isSuccess(), pubkeysOf(result.getChangedScoreIds()),
-                pubkeysOf(result.getDroppedBelowCutoffIds()), result.getError());
-        named.setWritePubkeys(pubkeysOf(result.getWriteIds()));
-        named.setClearPubkeys(pubkeysOf(result.getClearIds()));
-        named.setPersistFloor(result.getPersistFloor());
-        return named;
+        return new PubkeyResult(cards, result.rounds(), result.durationSeconds(),
+                result.success(), pubkeysOf(result.changedScoreIds()),
+                pubkeysOf(result.droppedBelowCutoffIds()), pubkeysOf(result.writeIds()),
+                pubkeysOf(result.clearIds()), result.persistFloor(), result.error());
     }
 
     private List<Integer> idsOf(Collection<String> keys) {

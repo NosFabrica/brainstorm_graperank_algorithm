@@ -263,18 +263,18 @@ final class ReferenceGrapeRank {
         return chunks;
     }
 
-    public GrapeRankResult graperankAllSteps(String observer) {
+    public PubkeyResult graperankAllSteps(String observer) {
         return graperankAllSteps(observer, Constants.DEFAULT_PARAMS);
     }
 
-    public GrapeRankResult graperankAllSteps(String observer, GrapeRankParams params) {
+    public PubkeyResult graperankAllSteps(String observer, GrapeRankParams params) {
         return graperankAllSteps(observer, params, List.of());
     }
 
     /** `designatedPubkeys`: the keys the Observer listed in their kind-10040. They
      * are scored at {@link Constants#DESIGNATED_KEY_INFLUENCE} regardless of the
      * graph, and scored even when the Observer's graph never reaches them. */
-    public GrapeRankResult graperankAllSteps(
+    public PubkeyResult graperankAllSteps(
             String observer, GrapeRankParams params, Collection<String> designatedPubkeys) {
         long startTime = System.currentTimeMillis();
 
@@ -459,13 +459,16 @@ final class ReferenceGrapeRank {
                 ? null
                 : new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "Observer is not connected to any other users in the graph");
 
-        return new GrapeRankResult(
+        return new PubkeyResult(
                 algorithmResult.getScorecards(),
                 algorithmResult.getRounds(),
                 finalTime / 1000.0,
                 success,
                 changedScorePubkeys,
                 droppedBelowCutoffPubkeys,
+                null,
+                null,
+                null,
                 error);
 
     }

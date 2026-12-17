@@ -2,7 +2,9 @@ package com.nosfabrica.graperank.stream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nosfabrica.graperank.grape.IdGrapeRankResult;
+import com.nosfabrica.graperank.exceptions.ErrorCode;
+import com.nosfabrica.graperank.grape.GrapeRankError;
+import com.nosfabrica.graperank.grape.GrapeRankResult;
 import com.nosfabrica.graperank.rank.ScoreCard;
 import org.junit.jupiter.api.Test;
 
@@ -29,7 +31,7 @@ class ResultMessagesTest {
 
     /** 1 the Observer, 2 changed, 3 unchanged, 4 rounds up to the cutoff, 5 stored but not
      * publishable, 6 at the floor, 7 fell to 0. */
-    private static IdGrapeRankResult run() {
+    private static GrapeRankResult run() {
         Map<Integer, ScoreCard> cards = new LinkedHashMap<>();
         cards.put(1, card(1.0, 0, 0));
         cards.put(2, card(0.3, 1, 0));
@@ -38,16 +40,12 @@ class ResultMessagesTest {
         cards.put(5, card(0.005, 3, 2));
         cards.put(6, card(0.0001, 3, 0));
         cards.put(7, card(0.0, 999, 0));
-        IdGrapeRankResult run = new IdGrapeRankResult(cards, 8, 1.5, true, List.of(2, 7), List.of(7), null);
-        run.setWriteIds(List.of(2, 5));
-        run.setClearIds(List.of(7));
-        run.setPersistFloor(0.0001);
-        run.setObserver(OBSERVER);
-        return run;
+        return new GrapeRankResult(cards, 8, 1.5, true, List.of(2, 7), List.of(7), List.of(2, 5), List.of(7),
+                0.0001, null);
     }
 
     private static JsonNode message(String queue, boolean full, List<Integer> compromised) throws Exception {
-        return new ObjectMapper().readTree(ResultMessages.of(run(), 0.02, compromised, full).get(queue)).get("result");
+        return new ObjectMapper().readTree(ResultMessages.of(run(), OBSERVER, 0.02, compromised, full).get(queue)).get("result");
     }
 
     private static Set<String> cards(JsonNode result) {
@@ -58,7 +56,7 @@ class ResultMessagesTest {
 
     @Test
     void everyQueueGetsAMessageNamingTheObserver() throws Exception {
-        Map<String, String> messages = ResultMessages.of(run(), 0.02, List.of(), false);
+        Map<String, String> messages = ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false);
         assertEquals(List.of("run:summary", "run:assertions", "run:scorecards"),
                 new ArrayList<>(messages.keySet()));
         for (String json : messages.values()) {
@@ -110,6 +108,18 @@ class ResultMessagesTest {
         assertEquals(Set.of("1", "2", "3", "4", "5"), cards(result));
         assertEquals("[7]", result.get("clearIds").toString());
         assertTrue(result.get("fullScores").asBoolean());
+    }
+
+    @Test
+    void aFailureIsInlineAndCarriesOnlyTheError() throws Exception {
+        JsonNode message = new ObjectMapper().readTree(ResultMessages.failure(5,
+                new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "not connected")));
+        assertEquals(5, message.get("private_id").asInt());
+        JsonNode result = message.get("result");
+        assertFalse(result.get("success").asBoolean());
+        assertEquals("NO_ELIGIBLE_USERS", result.get("error").get("code").asText());
+        assertTrue(result.get("countValues").isNull());
+        assertTrue(result.get("observer").isNull());
     }
 
     @Test

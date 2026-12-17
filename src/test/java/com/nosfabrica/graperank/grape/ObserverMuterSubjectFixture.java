@@ -96,11 +96,11 @@ final class ObserverMuterSubjectFixture {
                 verifiedReportersInfluenceCutoff,
                 verifiedMutersInfluenceCutoff);
 
-        GrapeRankResult result =
+        PubkeyResult result =
                 new PubkeyRun(new FakeGraphDB(), new FakeRelationshipsCache())
                         .graperankAllSteps(OBSERVER, params, designatedPubkeys);
 
-        assertTrue(result.isSuccess(), "expected a successful run");
-        return result.getScorecards();
+        assertTrue(result.success(), "expected a successful run");
+        return result.scorecards();
     }
 }

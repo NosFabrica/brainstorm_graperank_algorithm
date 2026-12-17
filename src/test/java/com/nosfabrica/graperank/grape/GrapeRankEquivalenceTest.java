@@ -121,20 +121,20 @@ class GrapeRankEquivalenceTest {
         for (GrapeRankParams params : List.of(Constants.DEFAULT_PARAMS, customParams())) {
 
             PubkeyRun run = new PubkeyRun(f.graph(), f.cache());
-            GrapeRankResult actual = run.graperankAllSteps(f.observer(), params, f.designated());
-            GrapeRankResult expected = new ReferenceGrapeRank(f.graph(), f.cache(), run.order())
+            PubkeyResult actual = run.graperankAllSteps(f.observer(), params, f.designated());
+            PubkeyResult expected = new ReferenceGrapeRank(f.graph(), f.cache(), run.order())
                     .graperankAllSteps(f.observer(), params, f.designated());
 
-            assertEquals(expected.isSuccess(), actual.isSuccess());
-            assertEquals(expected.getRounds(), actual.getRounds());
-            assertEquals(expected.getChangedScorePubkeys(), actual.getChangedScorePubkeys());
-            assertEquals(expected.getDroppedBelowCutoffPubkeys(), actual.getDroppedBelowCutoffPubkeys());
-            assertEquals(new ArrayList<>(expected.getScorecards().keySet()),
-                    new ArrayList<>(actual.getScorecards().keySet()));
-            for (Map.Entry<String, ScoreCard> entry : expected.getScorecards().entrySet()) {
+            assertEquals(expected.success(), actual.success());
+            assertEquals(expected.rounds(), actual.rounds());
+            assertEquals(expected.changedScorePubkeys(), actual.changedScorePubkeys());
+            assertEquals(expected.droppedBelowCutoffPubkeys(), actual.droppedBelowCutoffPubkeys());
+            assertEquals(new ArrayList<>(expected.scorecards().keySet()),
+                    new ArrayList<>(actual.scorecards().keySet()));
+            for (Map.Entry<String, ScoreCard> entry : expected.scorecards().entrySet()) {
                 assertEquals(MAPPER.writeValueAsString(entry.getValue()),
-                        MAPPER.writeValueAsString(actual.getScorecards().get(entry.getKey())), entry.getKey());
-                assertSameDoubles(entry.getValue(), actual.getScorecards().get(entry.getKey()));
+                        MAPPER.writeValueAsString(actual.scorecards().get(entry.getKey())), entry.getKey());
+                assertSameDoubles(entry.getValue(), actual.scorecards().get(entry.getKey()));
             }
         }
     }
@@ -163,18 +163,18 @@ class GrapeRankEquivalenceTest {
         };
 
         PubkeyRun run = new PubkeyRun(f.graph(), slow);
-        GrapeRankResult actual = run.graperankAllSteps(f.observer(), Constants.DEFAULT_PARAMS, f.designated());
-        GrapeRankResult expected = new ReferenceGrapeRank(f.graph(), f.cache(), run.order())
+        PubkeyResult actual = run.graperankAllSteps(f.observer(), Constants.DEFAULT_PARAMS, f.designated());
+        PubkeyResult expected = new ReferenceGrapeRank(f.graph(), f.cache(), run.order())
                 .graperankAllSteps(f.observer(), Constants.DEFAULT_PARAMS, f.designated());
 
         List<Integer> inOrder = new ArrayList<>(finished);
         Collections.sort(inOrder);
         assertNotEquals(inOrder, finished, "batches should have finished out of order");
-        assertEquals(MAPPER.writeValueAsString(expected.getScorecards()),
-                MAPPER.writeValueAsString(actual.getScorecards()));
-        assertEquals(expected.getRounds(), actual.getRounds());
-        assertEquals(expected.getChangedScorePubkeys(), actual.getChangedScorePubkeys());
-        assertEquals(expected.getDroppedBelowCutoffPubkeys(), actual.getDroppedBelowCutoffPubkeys());
+        assertEquals(MAPPER.writeValueAsString(expected.scorecards()),
+                MAPPER.writeValueAsString(actual.scorecards()));
+        assertEquals(expected.rounds(), actual.rounds());
+        assertEquals(expected.changedScorePubkeys(), actual.changedScorePubkeys());
+        assertEquals(expected.droppedBelowCutoffPubkeys(), actual.droppedBelowCutoffPubkeys());
     }
 
     @Test

@@ -40,7 +40,7 @@ class HopsTest {
                 return List.of();
             }
         };
-        return new PubkeyRun(graph, noEdges).graperankAllSteps(OBSERVER).getScorecards();
+        return new PubkeyRun(graph, noEdges).graperankAllSteps(OBSERVER).scorecards();
     }
 
     @Test

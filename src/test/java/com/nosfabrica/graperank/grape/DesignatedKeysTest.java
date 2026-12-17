@@ -79,10 +79,10 @@ class DesignatedKeysTest {
             }
         };
 
-        GrapeRankResult result = new PubkeyRun(emptyGraph, noEdges)
+        PubkeyResult result = new PubkeyRun(emptyGraph, noEdges)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, List.of(UNREACHED));
 
-        assertFalse(result.isSuccess());
+        assertFalse(result.success());
     }
 
     /** An Observer the follow walk returned nothing for still has their own zap signer
@@ -114,10 +114,10 @@ class DesignatedKeysTest {
             }
         };
 
-        GrapeRankResult result = new PubkeyRun(noWalk, signerOnly)
+        PubkeyResult result = new PubkeyRun(noWalk, signerOnly)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, List.of());
 
         assertEquals(List.of(List.of(OBSERVER)), asked);
-        assertEquals(Constants.DESIGNATED_KEY_INFLUENCE, result.getScorecards().get(UNREACHED).getInfluence());
+        assertEquals(Constants.DESIGNATED_KEY_INFLUENCE, result.scorecards().get(UNREACHED).getInfluence());
     }
 }
