@@ -8,13 +8,13 @@ import org.neo4j.driver.Values;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.Arrays;
-import java.util.Deque;
+import java.util.concurrent.CompletionService;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.function.IntFunction;
 
 /**
  * Writes the whole graph from Neo4j to a snapshot file: id ranges over several sessions, found
@@ -65,21 +65,15 @@ public final class SnapshotLoader {
                     .single().get("n").asLong();
         }
 
-        ExecutorService pool = Executors.newFixedThreadPool(sessions);
+        int ranges = (int) (((long) userCount + idsPerQuery - 1) / idsPerQuery);
         try (StreamingSnapshotWriter writer = new StreamingSnapshotWriter(dir, userCount)) {
-            Deque<Future<Chunk>> inFlight = new ArrayDeque<>();
-            int next = 0;
-            while (next < userCount || !inFlight.isEmpty()) {
-                while (next < userCount && inFlight.size() < 2 * sessions) {
-                    int low = next;
-                    int high = (int) Math.min((long) low + idsPerQuery, userCount);
-                    inFlight.add(pool.submit(() -> readRange(low, high, userCount)));
-                    next = high;
-                }
-                Chunk chunk = inFlight.remove().get();
-                for (int c = 0; c < LOADED.length; c++) writer.append(LOADED[c], chunk.counts[c], chunk.members[c].values);
-                writer.appendNip05(chunk.nip05);
-            }
+            readAll(ranges, sessions, range -> {
+                int lo = range * idsPerQuery;
+                return readRange(lo, (int) Math.min((long) lo + idsPerQuery, userCount), userCount);
+            }, chunk -> {
+                for (int c = 0; c < LOADED.length; c++) writer.append(LOADED[c], chunk.lo, chunk.counts[c], chunk.members[c].values);
+                writer.appendNip05(chunk.lo, chunk.nip05);
+            });
             Path file = writer.finish();
             StringBuilder counts = new StringBuilder();
             for (Section section : Section.values()) {
@@ -88,6 +82,30 @@ public final class SnapshotLoader {
             System.out.printf("Graph snapshot loaded in %.1f s: %d user ids,%s; %d nodes without user_id left out%n",
                     (System.nanoTime() - start) / 1e9, userCount, counts, withoutId);
             return file;
+        }
+    }
+
+    interface Sink<T> {
+        void accept(T range) throws IOException;
+    }
+
+    /**
+     * Reads ranges `0..ranges` over `sessions` threads and hands each to `sink`, on the calling
+     * thread, as it completes: one range may hold a seventh of all follows, and the others must
+     * not wait for it. At most two per session are read and not yet handed over.
+     */
+    static <T> void readAll(int ranges, int sessions, IntFunction<T> read, Sink<T> sink) throws IOException, InterruptedException {
+        ExecutorService pool = Executors.newFixedThreadPool(sessions);
+        try {
+            CompletionService<T> completed = new ExecutorCompletionService<>(pool);
+            int submitted = 0;
+            for (int done = 0; done < ranges; done++) {
+                while (submitted < ranges && submitted - done < 2 * sessions) {
+                    int range = submitted++;
+                    completed.submit(() -> read.apply(range));
+                }
+                sink.accept(completed.take().get());
+            }
         } catch (ExecutionException e) {
             throw new IllegalStateException("Graph snapshot load failed", e.getCause());
         } finally {
@@ -96,7 +114,7 @@ public final class SnapshotLoader {
     }
 
     private Chunk readRange(int lo, int hi, int userCount) {
-        Chunk chunk = new Chunk(hi - lo);
+        Chunk chunk = new Chunk(lo, hi - lo);
         try (Session session = driver.session()) {
             session.executeRead(tx -> {
                 var result = tx.run(RANGE_QUERY, Values.parameters(
@@ -118,11 +136,13 @@ public final class SnapshotLoader {
 
     /** One id range's lists, appended in id order. */
     private static final class Chunk {
+        final int lo;
         final int[][] counts;
         final IntList[] members;
         final byte[] nip05;
 
-        Chunk(int ids) {
+        Chunk(int lo, int ids) {
+            this.lo = lo;
             this.counts = new int[LOADED.length][ids];
             this.members = new IntList[LOADED.length];
             for (int c = 0; c < LOADED.length; c++) members[c] = new IntList();

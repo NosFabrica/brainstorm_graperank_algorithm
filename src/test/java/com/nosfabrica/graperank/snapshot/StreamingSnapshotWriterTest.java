@@ -6,7 +6,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -23,8 +25,12 @@ class StreamingSnapshotWriterTest {
     @TempDir
     Path dir;
 
+    /** In shuffled order, as sessions finish. */
     private static void feed(StreamingSnapshotWriter writer, GraphArrays graph, int idsPerRange) throws IOException {
-        for (int lo = 0; lo < graph.userCount(); lo += idsPerRange) {
+        List<Integer> starts = new ArrayList<>();
+        for (int lo = 0; lo < graph.userCount(); lo += idsPerRange) starts.add(lo);
+        Collections.shuffle(starts, new Random(3));
+        for (int lo : starts) {
             int hi = Math.min(lo + idsPerRange, graph.userCount());
             for (Section section : Section.values()) {
                 if (section == Section.FOLLOWS) continue;
@@ -33,9 +39,9 @@ class StreamingSnapshotWriterTest {
                 for (int id = lo; id < hi; id++) counts[id - lo] = offsets[id + 1] - offsets[id];
                 // Longer than its lists, as the loader's growable arrays are.
                 int[] members = Arrays.copyOfRange(graph.members()[section.ordinal()], offsets[lo], offsets[hi] + 3);
-                writer.append(section, counts, members);
+                writer.append(section, lo, counts, members);
             }
-            writer.appendNip05(Arrays.copyOfRange(graph.nip05(), lo, hi));
+            writer.appendNip05(lo, Arrays.copyOfRange(graph.nip05(), lo, hi));
         }
     }
 
