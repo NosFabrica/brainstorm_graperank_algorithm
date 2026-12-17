@@ -6,7 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The graph on the heap as the loader builds it and the writer writes it: per {@link Section},
+ * A whole graph on the heap, for {@link SnapshotFile#write}: per {@link Section},
  * `n+1` offsets and the members, indexed by User id; and a penalised NIP-05 code per id
  * (0 none, else 1 + its index in {@link #NIP05_STATUSES}).
  */

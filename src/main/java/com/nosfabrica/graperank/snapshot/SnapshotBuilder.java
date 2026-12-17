@@ -26,10 +26,11 @@ import java.util.concurrent.TimeUnit;
  */
 public final class SnapshotBuilder {
 
-    /** Reads the graph to write; {@link SnapshotLoader} on a real worker. */
+    /** Writes the graph to a new file `tmp-*` in `dir`, without generation and built-at;
+     * {@link SnapshotLoader} on a real worker. */
     @FunctionalInterface
     public interface Source {
-        GraphArrays load() throws Exception;
+        Path build(Path dir) throws Exception;
     }
 
     static final long LOCK_MILLIS = 60_000;
@@ -105,17 +106,24 @@ public final class SnapshotBuilder {
 
     private void build() throws Exception {
         long start = System.nanoTime();
-        GraphArrays graph = source.load();
-        long generation;
-        try (Jedis jedis = store.redis()) {
-            generation = jedis.incr(SnapshotStore.GENERATION);
-        }
-        long builtAt = System.currentTimeMillis();
         Files.createDirectories(store.dir());
-        Path temporary = store.dir().resolve("tmp-" + generation + "-" + UUID.randomUUID() + ".bin");
-        SnapshotFile.write(graph, temporary, generation, builtAt);
-        Path file = store.fileOf(generation);
-        Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE);
+        Path temporary = source.build(store.dir());
+        long generation;
+        long builtAt;
+        Path file;
+        try {
+            // Only now, so a failed build leaves no gap in the generations.
+            try (Jedis jedis = store.redis()) {
+                generation = jedis.incr(SnapshotStore.GENERATION);
+            }
+            builtAt = System.currentTimeMillis();
+            SnapshotFile.stamp(temporary, generation, builtAt);
+            file = store.fileOf(generation);
+            Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            Files.deleteIfExists(temporary);
+            throw e;
+        }
         try (Jedis jedis = store.redis()) {
             jedis.hset(SnapshotStore.PUBLISHED, Map.of("generation", String.valueOf(generation), "built_at", String.valueOf(builtAt)));
         }

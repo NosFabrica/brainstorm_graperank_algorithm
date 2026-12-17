@@ -10,8 +10,8 @@ import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Session;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -72,23 +72,21 @@ class SnapshotLoaderTest {
         ), Map.of(2, "IMPERSONATION", 3, "NOT_LISTED"));
     }
 
-    private static void assertSame(GraphArrays expected, GraphArrays actual) {
-        assertEquals(expected.userCount(), actual.userCount());
-        for (Section section : Section.values()) {
-            assertArrayEquals(expected.offsets()[section.ordinal()], actual.offsets()[section.ordinal()], section + " offsets");
-            assertArrayEquals(expected.members()[section.ordinal()], actual.members()[section.ordinal()], section + " members");
-        }
-        assertArrayEquals(expected.nip05(), actual.nip05());
+    /** The built file is, byte for byte, what the in-memory writer makes of `expected`. */
+    private void assertBuilds(GraphArrays expected, Path built) throws Exception {
+        Path reference = dir.resolve("expected.bin");
+        SnapshotFile.write(expected, reference, 0, 0);
+        assertEquals(-1, Files.mismatch(reference, built));
     }
 
     @Test
     void loadsEverySectionOverSeveralRangesAndSessions() throws Exception {
-        assertSame(expected(), new SnapshotLoader(driver, 3, 2).load());
+        assertBuilds(expected(), new SnapshotLoader(driver, 3, 2).build(dir));
     }
 
     @Test
     void oneRangeGivesTheSameGraph() throws Exception {
-        assertSame(expected(), new SnapshotLoader(driver, 1, 1000).load());
+        assertBuilds(expected(), new SnapshotLoader(driver, 1, 1000).build(dir));
     }
 
     @Test
@@ -99,22 +97,17 @@ class SnapshotLoaderTest {
                 Section.REPORTERS, Map.of(0, new int[]{2}),
                 Section.DESIGNATED, Map.of(0, new int[]{2})
         ), Map.of(2, "IMPERSONATION", 3, "NOT_LISTED"));
-        assertSame(expected, new SnapshotLoader(driver, 2, 3).load(4));
+        assertBuilds(expected, new SnapshotLoader(driver, 2, 3).build(dir, 4));
     }
 
     @Test
     void theFileHoldsWhatNeo4jHolds() throws Exception {
-        GraphArrays loaded = new SnapshotLoader(driver, 2, 3).load();
-        Path file = dir.resolve("graph.bin");
-        SnapshotFile.write(loaded, file, 1, 0);
-        GraphSnapshot snapshot = GraphSnapshot.open(file);
+        GraphSnapshot snapshot = GraphSnapshot.open(new SnapshotLoader(driver, 2, 3).build(dir));
         assertArrayEquals(new int[]{0, 1, 4}, snapshot.section(Section.FOLLOWS).of(3));
         assertArrayEquals(new int[]{3}, snapshot.section(Section.FOLLOWS).of(6));
         assertArrayEquals(new int[0], snapshot.section(Section.FOLLOWS).of(5));
         assertArrayEquals(new int[]{2}, snapshot.section(Section.DESIGNATED).of(0));
         assertEquals("NOT_LISTED", snapshot.nip05Status(3));
         assertEquals(null, snapshot.nip05Status(4));
-        assertEquals(Arrays.stream(loaded.members()).mapToInt(m -> m.length).sum(),
-                Arrays.stream(Section.values()).mapToInt(s -> snapshot.section(s).size()).sum());
     }
 }

@@ -24,9 +24,7 @@ class SnapshotWorkerGraphTest extends WorkerGraphContractTest {
     @Override
     protected WorkerGraph graph() throws Exception {
         Path dir = Files.createTempDirectory("snapshot");
-        Path file = dir.resolve("graph.bin");
-        SnapshotFile.write(new SnapshotLoader(driver(), 2, 3).load(), file, 1, 0);
-        return new SnapshotWorkerGraph(GraphSnapshot.open(file), 2);
+        return new SnapshotWorkerGraph(GraphSnapshot.open(new SnapshotLoader(driver(), 2, 3).build(dir)), 2);
     }
 
     @Test

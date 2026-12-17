@@ -111,8 +111,8 @@ public class Main {
         Runtime.getRuntime().addShutdownHook(new Thread(neo4jHelper::close));
         if (snapshots != null) {
             try {
-                new SnapshotBuilder(snapshots, () -> new SnapshotLoader(neo4jHelper.driver(),
-                        GRAPH_SNAPSHOT_LOAD_SESSIONS, SNAPSHOT_IDS_PER_QUERY).load(), GRAPH_SNAPSHOT_MIN_GAP_MS)
+                new SnapshotBuilder(snapshots, new SnapshotLoader(neo4jHelper.driver(),
+                        GRAPH_SNAPSHOT_LOAD_SESSIONS, SNAPSHOT_IDS_PER_QUERY)::build, GRAPH_SNAPSHOT_MIN_GAP_MS)
                         // Its own thread: a build must not hold up the job lease heartbeats.
                         .start(Executors.newSingleThreadScheduledExecutor(r -> {
                             Thread t = new Thread(r, "graph-snapshot");
