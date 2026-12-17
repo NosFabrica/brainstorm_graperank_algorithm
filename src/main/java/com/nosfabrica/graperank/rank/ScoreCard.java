@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 public class ScoreCard {
     // Left out of the message when null: a result that names users by User id carries the
-    // Observer once and the Observee as the card's key (IdGrapeRankResult).
+    // Observer once and the Observee as the card's key (stream.RunAssertions).
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String observer;
     @JsonInclude(JsonInclude.Include.NON_NULL)

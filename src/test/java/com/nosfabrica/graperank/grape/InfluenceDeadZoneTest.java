@@ -46,7 +46,7 @@ class InfluenceDeadZoneTest {
         return out;
     }
 
-    private static GrapeRankResult run(Map<String, ReachableUser> stored, double followersCutoff) {
+    private static PubkeyResult run(Map<String, ReachableUser> stored, double followersCutoff) {
         return new PubkeyRun(observer -> stored, new Follows()).graperankAllSteps(OBSERVER, params(followersCutoff));
     }
 
@@ -57,33 +57,33 @@ class InfluenceDeadZoneTest {
 
     @Test
     void noiseKeepsTheStoredValueAndWritesNothing() {
-        Map<String, ScoreCard> first = run(unscored(), 0.02).getScorecards();
+        Map<String, ScoreCard> first = run(unscored(), 0.02).scorecards();
         Map<String, ReachableUser> stored = stored(first, Constants.INFLUENCE_DEAD_ZONE / 10);
 
-        GrapeRankResult again = run(stored, 0.02);
+        PubkeyResult again = run(stored, 0.02);
 
         for (String pk : List.of(RATER, SUBJECT)) {
-            assertEquals(stored.get(pk).storedInfluence(), again.getScorecards().get(pk).getInfluence());
+            assertEquals(stored.get(pk).storedInfluence(), again.scorecards().get(pk).getInfluence());
         }
-        assertEquals(List.of(), again.getNeo4jWritePubkeys());
-        assertEquals(List.of(), again.getChangedScorePubkeys());
+        assertEquals(List.of(), again.writePubkeys());
+        assertEquals(List.of(), again.changedScorePubkeys());
     }
 
     @Test
     void aMovePastTheDeadZoneIsTakenAndWritten() {
-        Map<String, ScoreCard> first = run(unscored(), 0.02).getScorecards();
+        Map<String, ScoreCard> first = run(unscored(), 0.02).scorecards();
 
-        GrapeRankResult again = run(stored(first, 0.01), 0.02);
+        PubkeyResult again = run(stored(first, 0.01), 0.02);
 
         for (String pk : List.of(RATER, SUBJECT)) {
-            assertEquals(first.get(pk).getInfluence(), again.getScorecards().get(pk).getInfluence());
+            assertEquals(first.get(pk).getInfluence(), again.scorecards().get(pk).getInfluence());
         }
-        assertTrue(again.getNeo4jWritePubkeys().containsAll(List.of(RATER, SUBJECT)));
+        assertTrue(again.writePubkeys().containsAll(List.of(RATER, SUBJECT)));
     }
 
     @Test
     void aRaterJitteringAcrossTheCutoffDoesNotFlipTheCount() {
-        Map<String, ScoreCard> first = run(unscored(), 0.02).getScorecards();
+        Map<String, ScoreCard> first = run(unscored(), 0.02).scorecards();
         double raw = first.get(RATER).getInfluence();
         // Stored just below the cutoff, this run's raw value just above it: noise across the line.
         double cutoff = raw - Constants.INFLUENCE_DEAD_ZONE / 4;
@@ -91,11 +91,11 @@ class InfluenceDeadZoneTest {
         Map<String, ReachableUser> stored = new HashMap<>(stored(first, 0));
         stored.put(RATER, new ReachableUser(1, storedBelow, 1L, 0L));
 
-        GrapeRankResult again = run(stored, cutoff);
+        PubkeyResult again = run(stored, cutoff);
 
-        assertEquals(storedBelow, again.getScorecards().get(RATER).getInfluence());
+        assertEquals(storedBelow, again.scorecards().get(RATER).getInfluence());
         // RATER stays below the cutoff, so SUBJECT counts only the Observer's follow.
-        assertEquals(1, again.getScorecards().get(SUBJECT).getTrustedFollowers());
+        assertEquals(1, again.scorecards().get(SUBJECT).getTrustedFollowers());
     }
 
     /** RATER's Influence after holding `computed` against `stored` (null = nothing stored). */
@@ -127,7 +127,7 @@ class InfluenceDeadZoneTest {
 
     /** Observer → A → `raters` B's → TAIL. One B leaves TAIL at or below the floor; four put it
      * between the floor and the dead zone. `tailStored` is TAIL's stored Influence, or null. */
-    private static GrapeRankResult tailRun(int raters, Double tailStored) {
+    private static PubkeyResult tailRun(int raters, Double tailStored) {
         List<String> bs = new ArrayList<>();
         for (int i = 0; i < raters; i++) bs.add("b" + i);
         Map<String, ReachableUser> reach = new HashMap<>();
@@ -164,23 +164,23 @@ class InfluenceDeadZoneTest {
     @Test
     void anUnstoredTailScoreBelowTheDeadZoneIsNotStored() {
         // Stored far off, so nothing is held: the raw computed value.
-        double computed = tailRun(4, 0.5).getScorecards().get("tail").getInfluence();
+        double computed = tailRun(4, 0.5).scorecards().get("tail").getInfluence();
         assertTrue(computed > Constants.PERSIST_FLOOR && computed < Constants.INFLUENCE_DEAD_ZONE);
 
-        GrapeRankResult result = tailRun(4, null);
+        PubkeyResult result = tailRun(4, null);
 
-        assertEquals(0.0, result.getScorecards().get("tail").getInfluence());
-        assertTrue(!result.getNeo4jWritePubkeys().contains("tail"));
-        assertTrue(!result.getNeo4jClearPubkeys().contains("tail"));
+        assertEquals(0.0, result.scorecards().get("tail").getInfluence());
+        assertTrue(!result.writePubkeys().contains("tail"));
+        assertTrue(!result.clearPubkeys().contains("tail"));
     }
 
     @Test
     void aStoredTailScoreThatFallsToTheFloorIsCleared() {
-        GrapeRankResult result = tailRun(1, 0.0003);
+        PubkeyResult result = tailRun(1, 0.0003);
 
-        assertTrue(result.getScorecards().get("tail").getInfluence() <= Constants.PERSIST_FLOOR);
-        assertTrue(!result.getNeo4jWritePubkeys().contains("tail"));
-        assertEquals(List.of("tail"), result.getNeo4jClearPubkeys());
+        assertTrue(result.scorecards().get("tail").getInfluence() <= Constants.PERSIST_FLOOR);
+        assertTrue(!result.writePubkeys().contains("tail"));
+        assertEquals(List.of("tail"), result.clearPubkeys());
     }
 
     @Test

@@ -1,12 +1,13 @@
 package com.nosfabrica.graperank.snapshot;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nosfabrica.graperank.db.Neo4jWorkerGraph;
 import com.nosfabrica.graperank.db.WorkerGraph;
 import com.nosfabrica.graperank.db.WorkerGraphContractTest;
 import com.nosfabrica.graperank.grape.Constants;
 import com.nosfabrica.graperank.grape.GrapeRankAlgorithm;
-import com.nosfabrica.graperank.grape.IdGrapeRankResult;
+import com.nosfabrica.graperank.grape.GrapeRankResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
@@ -27,17 +28,19 @@ class SnapshotWorkerGraphTest extends WorkerGraphContractTest {
         return new SnapshotWorkerGraph(GraphSnapshot.open(new SnapshotLoader(driver(), 2, 3).build(dir)), 2);
     }
 
+    private static String untimed(ObjectMapper mapper, GrapeRankResult result) {
+        return mapper.<ObjectNode>valueToTree(result).without("durationSeconds").toString();
+    }
+
     @Test
     void aRunFromTheSnapshotEqualsARunFromNeo4j() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         for (String observer : List.of(observerKey(), newObserverKey())) {
-            IdGrapeRankResult fromNeo4j = new GrapeRankAlgorithm(new Neo4jWorkerGraph(neo4jHelper(), 2), stored())
+            GrapeRankResult fromNeo4j = new GrapeRankAlgorithm(new Neo4jWorkerGraph(neo4jHelper(), 2), stored())
                     .graperankAllSteps(idOf(observer), Constants.DEFAULT_PARAMS, List.of(), List.of());
-            IdGrapeRankResult fromSnapshot = new GrapeRankAlgorithm(graph(), stored())
+            GrapeRankResult fromSnapshot = new GrapeRankAlgorithm(graph(), stored())
                     .graperankAllSteps(idOf(observer), Constants.DEFAULT_PARAMS, List.of(), List.of());
-            fromNeo4j.setDurationSeconds(0);
-            fromSnapshot.setDurationSeconds(0);
-            assertEquals(mapper.writeValueAsString(fromNeo4j), mapper.writeValueAsString(fromSnapshot));
+            assertEquals(untimed(mapper, fromNeo4j), untimed(mapper, fromSnapshot));
         }
     }
 }

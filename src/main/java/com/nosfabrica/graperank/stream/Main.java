@@ -33,13 +33,11 @@ import com.nosfabrica.graperank.grape.GrapeRankAlgorithm;
 import com.nosfabrica.graperank.grape.GrapeRankError;
 import com.nosfabrica.graperank.grape.GrapeRankParams;
 import com.nosfabrica.graperank.grape.GrapeRankResult;
-import com.nosfabrica.graperank.grape.IdGrapeRankResult;
 
 public class Main {
 
     private static final String[] QUEUE_NAMES = Scheduler.resolve();
     private static final String JOB_STARTED_QUEUE_NAME = "job_started_queue";
-    private static final String RESULTS_QUEUE_NAME = "results_message_queue";
 
     private static final String REDIS_HOST = System.getenv("REDIS_HOST");
     private static final int REDIS_PORT = Integer.parseInt(System.getenv("REDIS_PORT"));
@@ -221,9 +219,7 @@ public class Main {
 
     private static boolean pushFailureResult(Jedis redis, int privateId, GrapeRankError error) {
         try {
-            GrapeRankResult failure = new GrapeRankResult(null, null, 0.0, false, error);
-            MessageQueueReturnValue msg = new MessageQueueReturnValue(failure, privateId);
-            redis.rpush(RESULTS_QUEUE_NAME, mapper.writeValueAsString(msg));
+            redis.rpush(ResultMessages.SUMMARY_QUEUE, ResultMessages.failure(privateId, error));
             System.err.println("Pushed failure result for privateId " + privateId + ": " + error.getCode() + " - " + error.getMessage());
             return true;
         } catch (Exception e) {
@@ -290,7 +286,8 @@ public class Main {
             processJobStarted(privateId);
 
 
-            IdGrapeRankResult result;
+            GrapeRankResult result;
+            List<Integer> compromisedIds;
             try (graph) {
                 List<String> pubkeys = new ArrayList<>(designatedPubkeys);
                 pubkeys.addAll(compromisedPubkeys);
@@ -302,9 +299,9 @@ public class Main {
                     return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS,
                             "The Observer is not in the graph"));
                 }
+                compromisedIds = idsOf(compromisedPubkeys, ids, "compromised");
                 result = new GrapeRankAlgorithm(graph, postgresHelper).graperankAllSteps(observerId, params,
-                        idsOf(designatedPubkeys, ids, "designated"), idsOf(compromisedPubkeys, ids, "compromised"));
-                result.setObserver(observer);
+                        idsOf(designatedPubkeys, ids, "designated"), compromisedIds);
             } catch (Exception e) {
                 System.err.println("Algorithm failed for privateId " + privateId + ", marking FAILED: " + e.getMessage());
                 e.printStackTrace();
@@ -312,10 +309,12 @@ public class Main {
             }
 
 
-            MessageQueueReturnValue finalMessage = new MessageQueueReturnValue(result, privateId);
-            String finalJson = mapper.writeValueAsString(finalMessage);
-
-            ResultPayload.publish(redis, privateId, finalJson);
+            long publishStart = System.currentTimeMillis();
+            Map<String, String> messages = ResultMessages.of(result, observer,
+                    params.verifiedFollowersInfluenceCutoff(), compromisedIds, RequestFields.flag(parsed, "full_scores"));
+            ResultPayload.publish(redis, privateId, messages);
+            System.out.println("TIMING result messages took "
+                    + (System.currentTimeMillis() - publishStart) / 1000.0 + " seconds");
 
             System.out.println("Finished processing: " + privateId);
             return true;

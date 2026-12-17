@@ -7,21 +7,15 @@ import redis.clients.jedis.Transaction;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Stores a run's result once and queues a small reference to it on every result queue.
- * The server deletes the payload once every queue named in {@code <key>:pending} has released it;
- * the TTL only catches leaks.
+ * Stores each result queue's part of a run under its own key and queues a small reference to it.
+ * The server deletes a payload once it has handled it; the TTL only catches leaks.
  */
 public final class ResultPayload {
-
-    static final String[] QUEUES = {
-            "results_message_queue",
-            "nostr_results_message_queue",
-            "write_neo4j_message_queue",
-    };
 
     // Starts at write time, so it must outlast the longest plausible consumer outage.
     static final long TTL_SECONDS = 7L * 24 * 60 * 60;
@@ -33,7 +27,7 @@ public final class ResultPayload {
 
     private ResultPayload() {}
 
-    // UUID: a re-run of the same privateId must not reset the pending set of a key still queued.
+    // UUID: a re-run of the same privateId must not append to a key still queued.
     static String newKey(int privateId) {
         return "graperank:result:" + privateId + ":" + UUID.randomUUID();
     }
@@ -42,27 +36,25 @@ public final class ResultPayload {
         return mapper.writeValueAsString(Map.of("private_id", privateId, "result_key", key));
     }
 
-    static void publish(Jedis redis, int privateId, String resultJson) throws JsonProcessingException {
-        String key = newKey(privateId);
-        String envelope = envelope(privateId, key);
-        String pending = key + ":pending";
-        byte[] keyBytes = key.getBytes(StandardCharsets.UTF_8);
+    static void publish(Jedis redis, int privateId, Map<String, String> jsonByQueue) throws JsonProcessingException {
+        // Every payload is written before any envelope points at one, so a partial run is never read.
+        Map<String, String> envelopes = new LinkedHashMap<>();
+        for (Map.Entry<String, String> message : jsonByQueue.entrySet()) {
+            String key = newKey(privateId);
+            store(redis, key.getBytes(StandardCharsets.UTF_8), message.getValue().getBytes(StandardCharsets.UTF_8));
+            envelopes.put(message.getKey(), envelope(privateId, key));
+        }
+        Transaction tx = redis.multi();
+        envelopes.forEach(tx::rpush);
+        tx.exec();
+    }
 
-        // Written before any envelope points at the key, so a partial payload is never read.
-        byte[] payload = resultJson.getBytes(StandardCharsets.UTF_8);
+    private static void store(Jedis redis, byte[] key, byte[] payload) {
         for (int start = 0; start < payload.length; start += WRITE_CHUNK_BYTES) {
-            redis.append(keyBytes, Arrays.copyOfRange(payload, start, Math.min(payload.length, start + WRITE_CHUNK_BYTES)));
+            redis.append(key, Arrays.copyOfRange(payload, start, Math.min(payload.length, start + WRITE_CHUNK_BYTES)));
             if (start == 0) {
-                redis.expire(keyBytes, TTL_SECONDS); // a worker dying mid-write leaves only an expiring key
+                redis.expire(key, TTL_SECONDS); // a worker dying mid-write leaves only an expiring key
             }
         }
-
-        Transaction tx = redis.multi();
-        tx.sadd(pending, QUEUES);
-        tx.expire(pending, TTL_SECONDS);
-        for (String queue : QUEUES) {
-            tx.rpush(queue, envelope);
-        }
-        tx.exec();
     }
 }

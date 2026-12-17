@@ -91,7 +91,7 @@ class Nip05PenaltyTest {
         };
         return new PubkeyRun(graph, cache)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, designatedByObserver)
-                .getScorecards();
+                .scorecards();
     }
 
     @Test

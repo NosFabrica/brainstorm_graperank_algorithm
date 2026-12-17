@@ -70,10 +70,10 @@ class DesignationEdgesTest {
                 return out;
             }
         };
-        GrapeRankResult result = new PubkeyRun(graph, cache)
+        PubkeyResult result = new PubkeyRun(graph, cache)
                 .graperankAllSteps(OBSERVER, Constants.DEFAULT_PARAMS, List.of());
-        assertTrue(result.isSuccess(), "expected a successful run");
-        return result.getScorecards();
+        assertTrue(result.success(), "expected a successful run");
+        return result.scorecards();
     }
 
     @Test

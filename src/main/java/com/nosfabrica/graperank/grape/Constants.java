@@ -51,6 +51,10 @@ public class Constants {
         return v;
     }
 
+    // A TA is published at or above this Influence, rounded to 2 decimals. brainstorm_server applies
+    // it (CUTOFF_OF_VALID_GRAPERANK_SCORES) and refuses a run whose cutoff is above its own.
+    public static final double PUBLISH_CUTOFF = 0.02;
+
     // Follow distances beyond this are published as UNREACHABLE_HOPS.
     public static final int MAX_HOPS = 8;
     // "No follow path from the observer within the hop limit". Published as a
