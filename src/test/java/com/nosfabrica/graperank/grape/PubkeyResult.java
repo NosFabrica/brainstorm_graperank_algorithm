@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** A {@link GrapeRankResult} named by pubkey, as the fixtures and the reference implementation are.
  * The reference leaves the write and clear sets and the floor null. */
-record PubkeyResult(
+public record PubkeyResult(
         Map<String, ScoreCard> scorecards,
         Integer rounds,
         double durationSeconds,

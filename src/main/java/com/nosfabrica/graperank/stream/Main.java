@@ -3,6 +3,10 @@ package com.nosfabrica.graperank.stream;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nosfabrica.graperank.algorithm.AlgorithmRegistry;
+import com.nosfabrica.graperank.algorithm.PreparedRun;
+import com.nosfabrica.graperank.algorithm.RunContext;
+import com.nosfabrica.graperank.algorithm.RunRequest;
 import com.nosfabrica.graperank.db.Neo4jHelper;
 import com.nosfabrica.graperank.db.Neo4jWorkerGraph;
 import com.nosfabrica.graperank.db.PostgresHelper;
@@ -29,9 +33,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.nosfabrica.graperank.exceptions.ErrorCode;
 import com.nosfabrica.graperank.exceptions.GrapeRankAlgorithmException;
-import com.nosfabrica.graperank.grape.GrapeRankAlgorithm;
 import com.nosfabrica.graperank.grape.GrapeRankError;
-import com.nosfabrica.graperank.grape.GrapeRankParams;
 import com.nosfabrica.graperank.grape.GrapeRankResult;
 
 public class Main {
@@ -51,6 +53,7 @@ public class Main {
     private static final ObjectMapper mapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .configure(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES, true);
+    private static final AlgorithmRegistry ALGORITHMS = AlgorithmRegistry.standard();
     private static final ExecutorService executor = Executors.newFixedThreadPool(4);
     // Heartbeats for the running job and the stale-claim reaper (JobLease).
     private static final ScheduledExecutorService leaseTimer = Executors.newScheduledThreadPool(1, r -> {
@@ -210,13 +213,6 @@ public class Main {
         }
     }
 
-    private static GrapeRankParams resolveParams(JsonNode paramsNode) throws Exception {
-        if (paramsNode == null || paramsNode.isNull()) {
-            throw new IllegalArgumentException("graperank_params missing from payload");
-        }
-        return mapper.treeToValue(paramsNode, GrapeRankParams.class);
-    }
-
     private static boolean pushFailureResult(Jedis redis, int privateId, GrapeRankError error) {
         try {
             redis.rpush(ResultMessages.SUMMARY_QUEUE, ResultMessages.failure(privateId, error));
@@ -254,9 +250,10 @@ public class Main {
             int privateId = parsed.get("private_id").asInt();
             String observer = parsed.get("parameters").asText();
 
-            GrapeRankParams params;
+            // The request's own `algorithm` field is not read yet: every run gets the default.
+            PreparedRun run;
             try {
-                params = resolveParams(parsed.get("graperank_params"));
+                run = ALGORITHMS.resolve(null).prepare(parsed.get("graperank_params"));
             } catch (Exception e) {
                 System.err.println("Malformed graperank_params for privateId " + privateId + ", marking FAILED: " + e.getMessage());
                 return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.MALFORMED_PARAMS, e.getMessage()));
@@ -300,8 +297,8 @@ public class Main {
                             "The Observer is not in the graph"));
                 }
                 compromisedIds = idsOf(compromisedPubkeys, ids, "compromised");
-                result = new GrapeRankAlgorithm(graph, postgresHelper).graperankAllSteps(observerId, params,
-                        idsOf(designatedPubkeys, ids, "designated"), compromisedIds);
+                result = run.run(new RunRequest(observerId, idsOf(designatedPubkeys, ids, "designated"), compromisedIds),
+                        new RunContext(graph, postgresHelper));
             } catch (Exception e) {
                 System.err.println("Algorithm failed for privateId " + privateId + ", marking FAILED: " + e.getMessage());
                 e.printStackTrace();
@@ -311,7 +308,7 @@ public class Main {
 
             long publishStart = System.currentTimeMillis();
             Map<String, String> messages = ResultMessages.of(result, observer,
-                    params.verifiedFollowersInfluenceCutoff(), compromisedIds, RequestFields.flag(parsed, "full_scores"));
+                    run.verifiedLine(), compromisedIds, RequestFields.flag(parsed, "full_scores"));
             ResultPayload.publish(redis, privateId, messages);
             System.out.println("TIMING result messages took "
                     + (System.currentTimeMillis() - publishStart) / 1000.0 + " seconds");

@@ -1,5 +1,9 @@
 package com.nosfabrica.graperank.grape;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.nosfabrica.graperank.algorithm.RunContext;
+import com.nosfabrica.graperank.algorithm.RunRequest;
+import com.nosfabrica.graperank.algorithm.ScoreAlgorithm;
 import com.nosfabrica.graperank.db.Edges;
 import com.nosfabrica.graperank.db.IncomingRelationships;
 import com.nosfabrica.graperank.db.PubkeyGraphDB;
@@ -29,14 +33,14 @@ import java.util.TreeMap;
  * first sight (the Observer first, then the reached users in pubkey order) and names the result
  * by pubkey again. {@link #order()} is the run's row order, for the reference implementation.
  */
-final class PubkeyRun {
+public final class PubkeyRun {
 
     private final PubkeyGraphDB graph;
     private final PubkeyRelationshipsCache cache;
     private final Map<String, Integer> ids = new HashMap<>();
     private final List<String> pubkeys = new ArrayList<>();
 
-    PubkeyRun(PubkeyGraphDB graph, PubkeyRelationshipsCache cache) {
+    public PubkeyRun(PubkeyGraphDB graph, PubkeyRelationshipsCache cache) {
         this.graph = graph;
         this.cache = cache;
     }
@@ -73,8 +77,20 @@ final class PubkeyRun {
                                    Collection<String> compromised) {
         int observerId = idOf(observer);
         Graph graph = new Graph(observer);
-        GrapeRankResult result = new GrapeRankAlgorithm(graph, graph)
-                .graperankAllSteps(observerId, params, idsOf(designated), idsOf(compromised));
+        return named(observer, new GrapeRankAlgorithm(graph, graph)
+                .graperankAllSteps(observerId, params, idsOf(designated), idsOf(compromised)));
+    }
+
+    /** The same fixture through a registered algorithm, as the worker runs it. */
+    public <P> PubkeyResult run(ScoreAlgorithm<P> algorithm, JsonNode params, String observer,
+                                Collection<String> designated, Collection<String> compromised) {
+        int observerId = idOf(observer);
+        Graph graph = new Graph(observer);
+        return named(observer, algorithm.prepare(params)
+                .run(new RunRequest(observerId, idsOf(designated), idsOf(compromised)), new RunContext(graph, graph)));
+    }
+
+    private PubkeyResult named(String observer, GrapeRankResult result) {
         Map<String, ScoreCard> cards = new LinkedHashMap<>();
         result.scorecardsById().forEach((id, card) -> {
             card.setObserver(observer);
