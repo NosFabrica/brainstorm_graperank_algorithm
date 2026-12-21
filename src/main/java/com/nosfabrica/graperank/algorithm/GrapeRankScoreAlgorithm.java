@@ -5,12 +5,14 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nosfabrica.graperank.db.Input;
 import com.nosfabrica.graperank.grape.Constants;
 import com.nosfabrica.graperank.grape.GrapeRankAlgorithm;
 import com.nosfabrica.graperank.grape.GrapeRankParams;
 import com.nosfabrica.graperank.grape.GrapeRankResult;
 
 import java.lang.reflect.RecordComponent;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -35,7 +37,7 @@ public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankPa
 
     @Override
     public Declaration declaration() {
-        return new Declaration(true, true);
+        return new Declaration(true, true, EnumSet.allOf(Input.class));
     }
 
     @Override

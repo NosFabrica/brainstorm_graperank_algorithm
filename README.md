@@ -37,6 +37,26 @@ All carry `observer` (the one pubkey) and `success`; everyone else is named by U
 
 A run that failed sends one inline message, to `run:summary` only.
 
+## Algorithms and their inputs
+
+The worker runs an algorithm it finds in `AlgorithmRegistry` by name; today there is one,
+`graperank`, and every run gets it. An algorithm is a `ScoreAlgorithm`: a unique name, a revision
+that goes up only when scores can change, its params, and a `Declaration` of what it uses.
+
+- **Inputs.** An algorithm declares the `Input`s it reads (`follow-walk`, `incoming-relationships`,
+  `designations`, `nip05-status`, `stored-scores`). A run hands it only those: reading another one
+  fails the run. At startup the worker checks every algorithm against the inputs each graph it can
+  open provides (`WorkerInputs`), and does not start if one is missing.
+- **Adding an input:** a new `Input`; the read on `WorkerGraph` (or a new store) with an adapter in
+  every graph that can provide it, and its name in that graph's `INPUTS`; the guard in
+  `DeclaredGraph`. An algorithm then declares it.
+- **Designated and compromised keys** come with the request. An algorithm that declares it does
+  not honour them is not handed them.
+- **Tests every algorithm passes:** `AlgorithmContractTest`, and `GoldenScoresTest`, which keeps
+  each algorithm's scores on three fixed graphs under `src/test/resources/golden/<name>@<revision>/`.
+  After a change meant to move scores, raise `revision()` and run the tests once with
+  `-Dgolden.write=true`, in the same change.
+
 ## Adding a new GrapeRank param
 
 Python (`brainstorm_server`) is the source of truth for preset values. Changes touch both repos — see the full checklist in [`brainstorm_server/README.md`](../brainstorm_server/README.md#adding--removing-a-graperank-preset-param).

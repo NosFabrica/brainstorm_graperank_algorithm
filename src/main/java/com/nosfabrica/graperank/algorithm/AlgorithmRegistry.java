@@ -1,8 +1,11 @@
 package com.nosfabrica.graperank.algorithm;
 
+import com.nosfabrica.graperank.db.Input;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** The algorithms this worker can run, by name. Filled in code: nothing is discovered at run time. */
 public final class AlgorithmRegistry {
@@ -33,6 +36,23 @@ public final class AlgorithmRegistry {
             throw new IllegalArgumentException("Unknown algorithm: " + name);
         }
         return algorithm;
+    }
+
+    /**
+     * Refuses to start a worker that cannot feed an algorithm it serves. [providedBySource]: the
+     * inputs each graph this worker can open provides, by the graph's name.
+     */
+    public void requireInputs(Map<String, Set<Input>> providedBySource) {
+        for (ScoreAlgorithm<?> algorithm : byName.values()) {
+            for (Map.Entry<String, Set<Input>> source : providedBySource.entrySet()) {
+                for (Input input : algorithm.declaration().inputs()) {
+                    if (!source.getValue().contains(input)) {
+                        throw new IllegalStateException("Cannot serve " + algorithm.name() + ": it reads "
+                                + input.label() + ", which the " + source.getKey() + " graph does not provide");
+                    }
+                }
+            }
+        }
     }
 
     public List<ScoreAlgorithm<?>> all() {

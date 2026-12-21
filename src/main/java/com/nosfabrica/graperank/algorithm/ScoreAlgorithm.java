@@ -38,7 +38,8 @@ public interface ScoreAlgorithm<P> {
         return new PreparedRun() {
             @Override
             public GrapeRankResult run(RunRequest request, RunContext context) {
-                return ScoreAlgorithm.this.run(request, params, context);
+                Declaration declaration = declaration();
+                return ScoreAlgorithm.this.run(request.keeping(declaration), params, context.only(declaration.inputs()));
             }
 
             @Override

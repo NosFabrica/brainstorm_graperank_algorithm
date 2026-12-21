@@ -109,6 +109,8 @@ public class Main {
     }
 
     public static void main(String[] args) {
+        // A worker that cannot feed an algorithm it serves does not start.
+        ALGORITHMS.requireInputs(WorkerInputs.bySource(snapshots != null));
         Runtime.getRuntime().addShutdownHook(new Thread(neo4jHelper::close));
         if (snapshots != null) {
             try {
