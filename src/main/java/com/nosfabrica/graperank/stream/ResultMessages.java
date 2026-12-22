@@ -42,14 +42,23 @@ final class ResultMessages {
         return of(run, observer, verifiedLine, compromised, fullScores, null, null);
     }
 
-    /** JSON by queue. [algorithm], [revision]: what scored the run, named in its summary. */
+    /** JSON by queue, `run:scorecards` as cards. */
     static Map<String, String> of(GrapeRankResult run, String observer, double verifiedLine,
                                   Collection<Integer> compromised, boolean fullScores,
                                   String algorithm, Integer revision) throws JsonProcessingException {
+        return of(run, observer, verifiedLine, compromised, fullScores, algorithm, revision, false);
+    }
+
+    /** JSON by queue. [algorithm], [revision]: what scored the run, named in its summary.
+     * [scoreColumns]: the server asked for `run:scorecards` as one array per field. */
+    static Map<String, String> of(GrapeRankResult run, String observer, double verifiedLine,
+                                  Collection<Integer> compromised, boolean fullScores,
+                                  String algorithm, Integer revision, boolean scoreColumns)
+            throws JsonProcessingException {
         Map<String, String> messages = new LinkedHashMap<>();
         messages.put(SUMMARY_QUEUE, json(RunSummary.of(run, observer, verifiedLine, compromised, algorithm, revision)));
         messages.put(ASSERTIONS_QUEUE, assertions(run, observer, algorithm, revision));
-        messages.put(SCORECARDS_QUEUE, scorecards(run, observer, fullScores, algorithm, revision));
+        messages.put(SCORECARDS_QUEUE, scorecards(run, observer, fullScores, algorithm, revision, scoreColumns));
         return messages;
     }
 
@@ -75,7 +84,7 @@ final class ResultMessages {
     /** `run:scorecards`: the cards to store and the stored scores to clear. [fullScores]: the
      * server asked for every score above the persist floor, not only the changed ones. */
     private static String scorecards(GrapeRankResult run, String observer, boolean fullScores,
-                                     String algorithm, Integer revision) {
+                                     String algorithm, Integer revision, boolean scoreColumns) {
         Scorecards scores = run.scores();
         Set<Integer> write = fullScores ? Set.of() : new HashSet<>(run.writeIds());
         return written(json -> {
@@ -83,9 +92,11 @@ final class ResultMessages {
             json.writeBooleanField("success", run.success());
             json.writeBooleanField("fullScores", fullScores);
             scoredBy(json, algorithm, revision);
-            cards(json, scores, fullScores
+            IntPredicate sent = fullScores
                     ? row -> scores.influence(row) > run.persistFloor()
-                    : row -> write.contains(scores.id(row)));
+                    : row -> write.contains(scores.id(row));
+            if (scoreColumns) columns(json, scores, sent);
+            else cards(json, scores, sent);
             json.writeArrayFieldStart("clearIds");
             for (int id : run.clearIds()) json.writeNumber(id);
             json.writeEndArray();
@@ -107,6 +118,31 @@ final class ResultMessages {
             if (!sent.test(row)) continue;
             json.writeFieldName(Integer.toString(scores.id(row)));
             scores.writeCard(json, row);
+        }
+        json.writeEndObject();
+    }
+
+    /** The same rows as {@link #cards}, one array per field: `ids`, `influence`, `hops`, then
+     * each extra under its name. */
+    private static void columns(JsonGenerator json, Scorecards scores, IntPredicate sent) throws IOException {
+        json.writeArrayFieldStart("extras");
+        for (String name : scores.extraNames()) json.writeString(name);
+        json.writeEndArray();
+        int[] rows = java.util.stream.IntStream.range(0, scores.size()).filter(sent).toArray();
+        json.writeObjectFieldStart("columns");
+        json.writeArrayFieldStart("ids");
+        for (int row : rows) json.writeNumber(scores.id(row));
+        json.writeEndArray();
+        json.writeArrayFieldStart("influence");
+        for (int row : rows) json.writeNumber(scores.influence(row));
+        json.writeEndArray();
+        json.writeArrayFieldStart("hops");
+        for (int row : rows) json.writeNumber(scores.hops(row));
+        json.writeEndArray();
+        for (String name : scores.extraNames()) {
+            json.writeArrayFieldStart(name);
+            for (int row : rows) json.writeNumber(scores.extra(name, row));
+            json.writeEndArray();
         }
         json.writeEndObject();
     }

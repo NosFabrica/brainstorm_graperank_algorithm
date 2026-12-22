@@ -52,7 +52,9 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
   that lacks a declared extra, or has an Influence outside 0..1, fails before anything is sent.
   `run:assertions` and `run:scorecards` name the algorithm, its revision and the extras, and each
   card carries hops, Influence and those extras; brainstorm_server refuses a message that lacks an
-  extra its own declaration of the algorithm lists.
+  extra its own declaration of the algorithm lists. When the request carries `score_columns`,
+  `run:scorecards` holds the scores as one array per field (`columns`: `ids`, `influence`, `hops`,
+  each extra) instead of one object per user; an older server does not ask and gets cards.
 - **`graperank_jacobi`** is GrapeRank with synchronous rounds: every user's Influence comes from
   the round before, so the order users are held in moves no score beyond rounding, and a round is
   spread over every core the JVM may use (`availableProcessors`). Same inputs and params as

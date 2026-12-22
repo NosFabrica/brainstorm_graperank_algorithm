@@ -126,6 +126,45 @@ class ResultMessagesTest {
     }
 
     @Test
+    void askedForColumnsTheScoresQueueGetsOneArrayPerField() throws Exception {
+        JsonNode result = new ObjectMapper().readTree(
+                ResultMessages.of(run(), OBSERVER, 0.02, List.of(), true, "graperank", 1, true)
+                        .get(ResultMessages.SCORECARDS_QUEUE)).get("result");
+
+        assertFalse(result.has("scorecardsById"));
+        JsonNode columns = result.get("columns");
+        assertEquals("[1,2,3,4,5]", columns.get("ids").toString());
+        assertEquals("[1.0,0.3,0.1,0.0151,0.005]", columns.get("influence").toString());
+        assertEquals("[0,1,2,2,3]", columns.get("hops").toString());
+        assertEquals("[0,0,0,0,2]", columns.get("trusted_reporters").toString());
+        assertEquals("[0,0,0,0,0]", columns.get("trusted_followers").toString());
+        assertEquals("[0,0,0,0,0]", columns.get("trusted_muters").toString());
+        assertEquals("[\"trusted_followers\",\"trusted_reporters\",\"trusted_muters\"]", result.get("extras").toString());
+        assertEquals("[7]", result.get("clearIds").toString());
+        assertTrue(result.get("fullScores").asBoolean());
+    }
+
+    @Test
+    void columnsOfAChangesOnlyRunHoldOnlyWhatChanged() throws Exception {
+        JsonNode result = new ObjectMapper().readTree(
+                ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false, "graperank", 1, true)
+                        .get(ResultMessages.SCORECARDS_QUEUE)).get("result");
+
+        assertEquals("[2,5]", result.get("columns").get("ids").toString());
+        assertEquals("[1,3]", result.get("columns").get("hops").toString());
+    }
+
+    @Test
+    void thePublishQueueKeepsCardsWhenColumnsAreAskedFor() throws Exception {
+        JsonNode result = new ObjectMapper().readTree(
+                ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false, "graperank", 1, true)
+                        .get(ResultMessages.ASSERTIONS_QUEUE)).get("result");
+
+        assertEquals(Set.of("1", "2", "3", "4"), cards(result));
+        assertFalse(result.has("columns"));
+    }
+
+    @Test
     void aFailureIsInlineAndCarriesOnlyTheError() throws Exception {
         JsonNode message = new ObjectMapper().readTree(ResultMessages.failure(5,
                 new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "not connected")));
