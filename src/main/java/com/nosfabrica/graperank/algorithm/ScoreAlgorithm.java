@@ -47,7 +47,10 @@ public interface ScoreAlgorithm<P> {
                         new RunContext(context.graph(), remembered).only(declaration.inputs()));
                 // An algorithm that reads stored scores decides what is read; for one that does not, they are read here.
                 if (!declaration.inputs().contains(Input.STORED_SCORES)) remembered.scoresOf(request.observer());
-                return PostRun.complete(scored, remembered::held, startedAt);
+                // What it declared, and nothing else, goes on from here.
+                ScoredRun declared = new ScoredRun(scored.scores().declared(declaration.extras()),
+                        scored.rounds(), scored.success(), scored.error());
+                return PostRun.complete(declared, remembered::held, startedAt);
             }
 
             @Override

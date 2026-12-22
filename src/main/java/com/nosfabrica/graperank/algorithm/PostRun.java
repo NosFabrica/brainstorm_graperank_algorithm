@@ -22,17 +22,16 @@ public final class PostRun {
     /** [stored]: what the Observer's last run stored for a user, as this run read it, or null.
      * [startedAtMillis]: when the run began. */
     public static GrapeRankResult complete(ScoredRun scored, IntFunction<StoredScore> stored, long startedAtMillis) {
-        Map<Integer, ScoreCard> scorecards = scored.scorecardsById();
+        Scorecards scores = scored.scores();
 
         long diffStartTime = System.currentTimeMillis();
         List<Integer> changedScoreIds = new ArrayList<>();
         List<Integer> droppedBelowCutoffIds = new ArrayList<>();
         double cutoff = Constants.PUBLISH_CUTOFF;
 
-        for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
-            int id = entry.getKey();
-            double newScore = entry.getValue().getInfluence();
-            double newRounded = Math.round(newScore * 100.0) / 100.0;
+        for (int row = 0; row < scores.size(); row++) {
+            int id = scores.id(row);
+            double newRounded = Math.round(scores.influence(row) * 100.0) / 100.0;
 
             StoredScore previous = stored.apply(id);
             Double prev = previous == null ? null : previous.influence();
@@ -57,15 +56,15 @@ public final class PostRun {
         System.out.println("TIMING changed/dropped diff took "
                 + (System.currentTimeMillis() - diffStartTime) / 1000.0 + " seconds");
 
-        List<Integer> writeIds = writeIds(scorecards, stored, Constants.PERSIST_FLOOR);
-        List<Integer> clearIds = clearIds(scorecards, stored, Constants.PERSIST_FLOOR);
-        System.out.println("TIMING scorecard write set: " + writeIds.size() + " of " + scorecards.size()
+        List<Integer> writeIds = writeIds(scores, stored, Constants.PERSIST_FLOOR);
+        List<Integer> clearIds = clearIds(scores, stored, Constants.PERSIST_FLOOR);
+        System.out.println("TIMING scorecard write set: " + writeIds.size() + " of " + scores.size()
                 + ", clear set: " + clearIds.size());
 
         long finalTime = System.currentTimeMillis() - startedAtMillis;
         System.out.println("Entire process took " + (finalTime) / 1000.0 + " seconds");
 
-        return new GrapeRankResult(scorecards, scored.rounds(), finalTime / 1000.0, scored.success(), changedScoreIds,
+        return new GrapeRankResult(scores, scored.rounds(), finalTime / 1000.0, scored.success(), changedScoreIds,
                 droppedBelowCutoffIds, writeIds, clearIds, Constants.PERSIST_FLOOR, scored.error());
     }
 
@@ -73,36 +72,44 @@ public final class PostRun {
      * that have none stored. Influence is compared exactly: the dead zone already returned the
      * stored value for noise, and the stored value must follow every move past it, or the next
      * run's dead zone would measure from a stale value and flip the cutoffs back. */
-    public static List<Integer> writeIds(Map<Integer, ScoreCard> scorecards, IntFunction<StoredScore> stored,
-                                         double floor) {
+    public static List<Integer> writeIds(Scorecards scores, IntFunction<StoredScore> stored, double floor) {
         List<Integer> out = new ArrayList<>();
-        for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
-            ScoreCard card = entry.getValue();
-            if (card.getInfluence() <= floor) continue;
-            StoredScore prev = stored.apply(entry.getKey());
+        for (int row = 0; row < scores.size(); row++) {
+            double influence = scores.influence(row);
+            if (influence <= floor) continue;
+            StoredScore prev = stored.apply(scores.id(row));
             if (prev == null
                     || prev.influence() == null
-                    || Double.compare(prev.influence(), card.getInfluence()) != 0
-                    || !Long.valueOf(card.getHops()).equals(prev.hops())
-                    || !Long.valueOf(card.getTrustedFollowers()).equals(prev.trustedFollowers())) {
-                out.add(entry.getKey());
+                    || Double.compare(prev.influence(), influence) != 0
+                    || !Long.valueOf(scores.hops(row)).equals(prev.hops())
+                    || !Long.valueOf(scores.extra(Scorecards.TRUSTED_FOLLOWERS, row)).equals(prev.trustedFollowers())) {
+                out.add(scores.id(row));
             }
         }
         return out;
     }
 
-    /** Scorecards at or below the persist floor that still have any score stored. */
-    public static List<Integer> clearIds(Map<Integer, ScoreCard> scorecards, IntFunction<StoredScore> stored,
+    public static List<Integer> writeIds(Map<Integer, ScoreCard> scorecards, IntFunction<StoredScore> stored,
                                          double floor) {
+        return writeIds(Scorecards.of(scorecards), stored, floor);
+    }
+
+    /** Scorecards at or below the persist floor that still have any score stored. */
+    public static List<Integer> clearIds(Scorecards scores, IntFunction<StoredScore> stored, double floor) {
         List<Integer> out = new ArrayList<>();
-        for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
-            if (entry.getValue().getInfluence() > floor) continue;
-            StoredScore prev = stored.apply(entry.getKey());
+        for (int row = 0; row < scores.size(); row++) {
+            if (scores.influence(row) > floor) continue;
+            StoredScore prev = stored.apply(scores.id(row));
             if (prev != null && (prev.influence() != null || prev.hops() != null
                     || prev.trustedFollowers() != null)) {
-                out.add(entry.getKey());
+                out.add(scores.id(row));
             }
         }
         return out;
+    }
+
+    public static List<Integer> clearIds(Map<Integer, ScoreCard> scorecards, IntFunction<StoredScore> stored,
+                                         double floor) {
+        return clearIds(Scorecards.of(scorecards), stored, floor);
     }
 }

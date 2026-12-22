@@ -14,6 +14,7 @@ import com.nosfabrica.graperank.grape.Sweep;
 import java.lang.reflect.RecordComponent;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /** GrapeRank. `graperank` is it as it has always run, under the name every request already
@@ -65,7 +66,8 @@ public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankPa
 
     @Override
     public Declaration declaration() {
-        return new Declaration(true, true, EnumSet.allOf(Input.class));
+        return new Declaration(true, true, EnumSet.allOf(Input.class),
+                List.of(Scorecards.TRUSTED_FOLLOWERS, Scorecards.TRUSTED_REPORTERS, Scorecards.TRUSTED_MUTERS));
     }
 
     @Override

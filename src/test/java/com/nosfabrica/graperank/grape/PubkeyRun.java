@@ -1,6 +1,7 @@
 package com.nosfabrica.graperank.grape;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.nosfabrica.graperank.algorithm.PreparedRun;
 import com.nosfabrica.graperank.algorithm.RunContext;
 import com.nosfabrica.graperank.algorithm.RunRequest;
 import com.nosfabrica.graperank.algorithm.ScoreAlgorithm;
@@ -94,6 +95,12 @@ public final class PubkeyRun {
         Graph graph = new Graph(observer);
         return named(observer, algorithm.prepare(params)
                 .run(new RunRequest(observerId, idsOf(designated), idsOf(compromised)), new RunContext(graph, graph)));
+    }
+
+    /** A prepared run's result by User id, as the worker holds it. */
+    public GrapeRankResult scored(PreparedRun prepared, String observer) {
+        Graph graph = new Graph(observer);
+        return prepared.run(new RunRequest(idOf(observer), List.of(), List.of()), new RunContext(graph, graph));
     }
 
     private PubkeyResult named(String observer, GrapeRankResult result) {

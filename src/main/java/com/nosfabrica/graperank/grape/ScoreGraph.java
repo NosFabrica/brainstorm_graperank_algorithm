@@ -1,9 +1,8 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.rank.ScoreCard;
+import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.IntToLongFunction;
@@ -29,9 +28,9 @@ final class ScoreGraph {
      * nearly everyone. */
     final double[] factor;
 
-    double[] trustedFollowers;
-    double[] trustedReporters;
-    double[] trustedMuters;
+    int[] trustedFollowers;
+    int[] trustedReporters;
+    int[] trustedMuters;
 
     /** [users]: the run's User ids, ascending, without repeats. */
     ScoreGraph(int observer, int[] users, Map<Integer, Double> userDistanceMap) {
@@ -240,11 +239,11 @@ final class ScoreGraph {
                 params.verifiedMutersInfluenceCutoff(), params.verifiedReportersInfluenceCutoff(),
                 Double.POSITIVE_INFINITY};
         int n = userIds.length;
-        trustedFollowers = new double[n];
-        trustedMuters = new double[n];
-        trustedReporters = new double[n];
+        trustedFollowers = new int[n];
+        trustedMuters = new int[n];
+        trustedReporters = new int[n];
         for (int i = 0; i < n; i++) {
-            long followers = 0, muters = 0, reporters = 0;
+            int followers = 0, muters = 0, reporters = 0;
             for (int e = ratings.off[i]; e < ratings.off[i + 1]; e++) {
                 byte k = ratings.kind[e];
                 if (influence[ratings.src[e]] > cutoff[k]) {
@@ -262,23 +261,21 @@ final class ScoreGraph {
         }
     }
 
-    /** Scorecards by User id, ascending. They name no one: the result carries the Observer once. */
-    Map<Integer, ScoreCard> toScorecards(double verifiedCutoff) {
-        Map<Integer, ScoreCard> result = new LinkedHashMap<>(userIds.length * 4 / 3 + 1);
-        for (int i = 0; i < userIds.length; i++) {
-            ScoreCard card = new ScoreCard(null, null, hops[i]);
-            card.setContext(null);
-            card.setAverageScore(averageScore[i]);
-            card.setInput(input[i]);
-            card.setConfidence(confidence[i]);
-            card.setInfluence(influence[i]);
-            card.setVerified(influence[i] > verifiedCutoff);
-            card.setTrustedFollowers(trustedFollowers[i]);
-            card.setTrustedReporters(trustedReporters[i]);
-            card.setTrustedMuters(trustedMuters[i]);
-            result.put(userIds[i], card);
+    /** The run's Scorecards, rows ascending by User id. Influence and GrapeRank's working values
+     * are this graph's own arrays, not copies. */
+    Scorecards toScores(double verifiedCutoff) {
+        int n = userIds.length;
+        int[] wholeHops = new int[n];
+        boolean[] verified = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            wholeHops[i] = (int) hops[i];
+            verified[i] = influence[i] > verifiedCutoff;
         }
-        return result;
+        return new Scorecards(userIds, influence, wholeHops)
+                .withExtra(Scorecards.TRUSTED_FOLLOWERS, trustedFollowers)
+                .withExtra(Scorecards.TRUSTED_REPORTERS, trustedReporters)
+                .withExtra(Scorecards.TRUSTED_MUTERS, trustedMuters)
+                .withDetail(averageScore, input, confidence, verified);
     }
 
     /** Edge kinds: index into the per-run confidence / rating / cutoff tables. */

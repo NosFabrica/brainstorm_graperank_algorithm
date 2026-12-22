@@ -1,6 +1,6 @@
 package com.nosfabrica.graperank.stream;
 
-import com.nosfabrica.graperank.rank.ScoreCard;
+import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.Collection;
 import java.util.HashSet;
@@ -34,16 +34,16 @@ final class TierCounts {
     }
 
     /** Compromised users are counted in no tier. */
-    static Map<String, Map<Integer, Integer>> of(Map<Integer, ScoreCard> cards, double verifiedLine,
+    static Map<String, Map<Integer, Integer>> of(Scorecards scores, double verifiedLine,
                                                  Collection<Integer> compromised) {
         Map<String, Map<Integer, Integer>> counts = new LinkedHashMap<>();
         for (String name : NAMES) counts.put(name, new TreeMap<>());
         Set<Integer> skip = new HashSet<>(compromised);
-        cards.forEach((id, card) -> {
-            if (skip.contains(id)) return;
-            counts.get(tierOf(card.getInfluence(), card.getTrustedReporters(), verifiedLine))
-                    .merge(card.getHops(), 1, Integer::sum);
-        });
+        for (int row = 0; row < scores.size(); row++) {
+            if (skip.contains(scores.id(row))) continue;
+            counts.get(tierOf(scores.influence(row), scores.extra(Scorecards.TRUSTED_REPORTERS, row), verifiedLine))
+                    .merge(scores.hops(row), 1, Integer::sum);
+        }
         return counts;
     }
 }

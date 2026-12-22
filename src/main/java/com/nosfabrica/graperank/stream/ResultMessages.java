@@ -1,20 +1,36 @@
 package com.nosfabrica.graperank.stream;
 
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nosfabrica.graperank.algorithm.Scorecards;
+import com.nosfabrica.graperank.grape.Constants;
 import com.nosfabrica.graperank.grape.GrapeRankError;
 import com.nosfabrica.graperank.grape.GrapeRankResult;
 
+import java.io.IOException;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.IntPredicate;
 
-/** Which message each result queue is sent: only the part of a run its consumer acts on. */
+/** Which message each result queue is sent: only the part of a run its consumer acts on. The two
+ * that carry Scorecards are written row by row from the run's columns, and name the extras each
+ * card carries. */
 final class ResultMessages {
 
     static final String SUMMARY_QUEUE = "run:summary";
     static final String ASSERTIONS_QUEUE = "run:assertions";
     static final String SCORECARDS_QUEUE = "run:scorecards";
+
+    // The server rounds to 2 decimals and applies the cutoff itself; one rank step of margin
+    // keeps every card it could round up.
+    static final double PUBLISH_MARGIN = 0.01;
 
     private static final ObjectMapper mapper = new ObjectMapper();
 
@@ -32,9 +48,76 @@ final class ResultMessages {
                                   String algorithm, Integer revision) throws JsonProcessingException {
         Map<String, String> messages = new LinkedHashMap<>();
         messages.put(SUMMARY_QUEUE, json(RunSummary.of(run, observer, verifiedLine, compromised, algorithm, revision)));
-        messages.put(ASSERTIONS_QUEUE, json(RunAssertions.of(run, observer)));
-        messages.put(SCORECARDS_QUEUE, json(RunScorecards.of(run, observer, fullScores)));
+        messages.put(ASSERTIONS_QUEUE, assertions(run, observer));
+        messages.put(SCORECARDS_QUEUE, scorecards(run, observer, fullScores));
         return messages;
+    }
+
+    /** `run:assertions`: every card the server could publish, and which of them changed. */
+    private static String assertions(GrapeRankResult run, String observer) {
+        Scorecards scores = run.scores();
+        double least = Constants.PUBLISH_CUTOFF - PUBLISH_MARGIN;
+        Set<Integer> changed = new HashSet<>(run.changedScoreIds());
+        return written(json -> {
+            json.writeStringField("observer", observer);
+            json.writeBooleanField("success", run.success());
+            json.writeNumberField("publishCutoff", Constants.PUBLISH_CUTOFF);
+            cards(json, scores, row -> scores.influence(row) >= least);
+            json.writeArrayFieldStart("changedScoreIds");
+            for (int row = 0; row < scores.size(); row++) {
+                if (scores.influence(row) >= least && changed.contains(scores.id(row))) json.writeNumber(scores.id(row));
+            }
+            json.writeEndArray();
+        });
+    }
+
+    /** `run:scorecards`: the cards to store and the stored scores to clear. [fullScores]: the
+     * server asked for every score above the persist floor, not only the changed ones. */
+    private static String scorecards(GrapeRankResult run, String observer, boolean fullScores) {
+        Scorecards scores = run.scores();
+        Set<Integer> write = fullScores ? Set.of() : new HashSet<>(run.writeIds());
+        return written(json -> {
+            json.writeStringField("observer", observer);
+            json.writeBooleanField("success", run.success());
+            json.writeBooleanField("fullScores", fullScores);
+            cards(json, scores, fullScores
+                    ? row -> scores.influence(row) > run.persistFloor()
+                    : row -> write.contains(scores.id(row)));
+            json.writeArrayFieldStart("clearIds");
+            for (int id : run.clearIds()) json.writeNumber(id);
+            json.writeEndArray();
+        });
+    }
+
+    private static void cards(JsonGenerator json, Scorecards scores, IntPredicate sent) throws IOException {
+        json.writeArrayFieldStart("extras");
+        for (String name : scores.extraNames()) json.writeString(name);
+        json.writeEndArray();
+        json.writeObjectFieldStart("scorecardsById");
+        for (int row = 0; row < scores.size(); row++) {
+            if (!sent.test(row)) continue;
+            json.writeFieldName(Integer.toString(scores.id(row)));
+            scores.writeCard(json, row);
+        }
+        json.writeEndObject();
+    }
+
+    private interface Body {
+        void write(JsonGenerator json) throws IOException;
+    }
+
+    private static String written(Body body) {
+        StringWriter out = new StringWriter(1 << 16);
+        try (JsonGenerator json = mapper.getFactory().createGenerator(out)) {
+            json.writeStartObject();
+            json.writeObjectFieldStart("result");
+            body.write(json);
+            json.writeEndObject();
+            json.writeEndObject();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out.toString();
     }
 
     /** A failed run's message for the summary queue, small enough to be queued without a payload key. */

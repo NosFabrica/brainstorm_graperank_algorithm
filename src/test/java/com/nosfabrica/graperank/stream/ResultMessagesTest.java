@@ -111,6 +111,21 @@ class ResultMessagesTest {
     }
 
     @Test
+    void aCardCarriesHopsInfluenceAndTheRunsExtrasOnly() throws Exception {
+        for (String queue : List.of(ResultMessages.ASSERTIONS_QUEUE, ResultMessages.SCORECARDS_QUEUE)) {
+            JsonNode result = message(queue, true, List.of());
+            JsonNode card = result.get("scorecardsById").get("2");
+            Set<String> fields = new TreeSet<>();
+            card.fieldNames().forEachRemaining(fields::add);
+
+            assertEquals(Set.of("hops", "influence", "trusted_followers", "trusted_reporters", "trusted_muters"), fields);
+            assertEquals(0.3, card.get("influence").asDouble());
+            assertTrue(card.get("hops").isInt());
+            assertEquals("[\"trusted_followers\",\"trusted_reporters\",\"trusted_muters\"]", result.get("extras").toString());
+        }
+    }
+
+    @Test
     void aFailureIsInlineAndCarriesOnlyTheError() throws Exception {
         JsonNode message = new ObjectMapper().readTree(ResultMessages.failure(5,
                 new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "not connected")));

@@ -11,7 +11,7 @@ import com.nosfabrica.graperank.db.StoredScores;
 import com.nosfabrica.graperank.db.Walk;
 import com.nosfabrica.graperank.db.WorkerGraph;
 import com.nosfabrica.graperank.exceptions.ErrorCode;
-import com.nosfabrica.graperank.rank.ScoreCard;
+import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -392,7 +392,7 @@ public class GrapeRankAlgorithm {
         System.out.println("TIMING trusted follower/reporter counts took "
                 + (System.currentTimeMillis() - trustedStartTime) / 1000.0 + " seconds");
 
-        Map<Integer, ScoreCard> scorecards = graph.toScorecards(params.verifiedFollowersInfluenceCutoff());
+        Scorecards scorecards = graph.toScores(params.verifiedFollowersInfluenceCutoff());
 
         // Graph users only: designated keys are added regardless of the graph, so an
         // Observer with no follows but a kind-10040 is still "not connected".

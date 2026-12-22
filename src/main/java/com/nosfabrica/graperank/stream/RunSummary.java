@@ -19,7 +19,7 @@ record RunSummary(String observer, boolean success, GrapeRankError error, Intege
     static RunSummary of(GrapeRankResult run, String observer, double verifiedLine, Collection<Integer> compromised,
                          String algorithm, Integer revision) {
         return new RunSummary(observer, run.success(), run.error(), run.rounds(), run.durationSeconds(),
-                TierCounts.of(run.scorecardsById(), verifiedLine, compromised), algorithm, revision);
+                TierCounts.of(run.scores(), verifiedLine, compromised), algorithm, revision);
     }
 
     /** A run that produced no result: the only message it sends. */

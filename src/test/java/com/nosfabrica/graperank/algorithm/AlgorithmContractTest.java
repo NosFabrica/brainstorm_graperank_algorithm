@@ -44,6 +44,16 @@ class AlgorithmContractTest {
 
     @ParameterizedTest
     @MethodSource("registered")
+    void itsResultCarriesExactlyTheExtrasItDeclares(ScoreAlgorithm<?> algorithm) {
+        SeededGraph g = graph();
+        PreparedRun prepared = algorithm.prepare(algorithm.defaultParams());
+        PubkeyRun run = new PubkeyRun(g.graph(), g.cache());
+
+        assertEquals(algorithm.declaration().extras(), run.scored(prepared, g.observer()).scores().extraNames());
+    }
+
+    @ParameterizedTest
+    @MethodSource("registered")
     void aRunWithNoParamsIsRefused(ScoreAlgorithm<?> algorithm) {
         assertThrows(IllegalArgumentException.class, () -> algorithm.parseParams(null));
     }
