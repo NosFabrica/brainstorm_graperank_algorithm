@@ -34,7 +34,7 @@ class PostRunTest {
     }
 
     private static GrapeRankResult complete(Map<Integer, ScoreCard> cards, Map<Integer, StoredScore> stored) {
-        return PostRun.complete(new ScoredRun(cards, 3, true, null), stored, System.currentTimeMillis());
+        return PostRun.complete(new ScoredRun(cards, 3, true, null), stored::get, System.currentTimeMillis());
     }
 
     @Test

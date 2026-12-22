@@ -401,6 +401,6 @@ public class GrapeRankAlgorithm {
         long startTime = System.currentTimeMillis();
         RememberedScores remembered = new RememberedScores(scores);
         ScoredRun scored = new GrapeRankAlgorithm(graph, remembered).score(observer, params, designated, compromised);
-        return PostRun.complete(scored, remembered.held(), startTime);
+        return PostRun.complete(scored, remembered::held, startTime);
     }
 }

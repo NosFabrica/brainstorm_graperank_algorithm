@@ -35,12 +35,12 @@ class WriteSetTest {
 
     private static List<String> writeSet(ScoreCard card, StoredScore stored) {
         return named(PostRun.writeIds(
-                Map.of(X, card), stored == null ? Map.of() : Map.of(X, stored), FLOOR));
+                Map.of(X, card), id -> id == X ? stored : null, FLOOR));
     }
 
     private static List<String> clearSet(ScoreCard card, StoredScore stored) {
         return named(PostRun.clearIds(
-                Map.of(X, card), stored == null ? Map.of() : Map.of(X, stored), FLOOR));
+                Map.of(X, card), id -> id == X ? stored : null, FLOOR));
     }
 
     @Test

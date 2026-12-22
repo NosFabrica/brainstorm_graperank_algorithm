@@ -8,6 +8,7 @@ import com.nosfabrica.graperank.rank.ScoreCard;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 
 /**
  * What every run needs after its algorithm has scored, whichever algorithm it was: the scores to
@@ -18,8 +19,9 @@ public final class PostRun {
 
     private PostRun() {}
 
-    /** [stored]: the Observer's stored scores as this run read them. [startedAtMillis]: when the run began. */
-    public static GrapeRankResult complete(ScoredRun scored, Map<Integer, StoredScore> stored, long startedAtMillis) {
+    /** [stored]: what the Observer's last run stored for a user, as this run read it, or null.
+     * [startedAtMillis]: when the run began. */
+    public static GrapeRankResult complete(ScoredRun scored, IntFunction<StoredScore> stored, long startedAtMillis) {
         Map<Integer, ScoreCard> scorecards = scored.scorecardsById();
 
         long diffStartTime = System.currentTimeMillis();
@@ -32,7 +34,7 @@ public final class PostRun {
             double newScore = entry.getValue().getInfluence();
             double newRounded = Math.round(newScore * 100.0) / 100.0;
 
-            StoredScore previous = stored.get(id);
+            StoredScore previous = stored.apply(id);
             Double prev = previous == null ? null : previous.influence();
             boolean hasPrev = prev != null;
             double prevRounded = hasPrev ? Math.round(prev * 100.0) / 100.0 : 0.0;
@@ -71,13 +73,13 @@ public final class PostRun {
      * that have none stored. Influence is compared exactly: the dead zone already returned the
      * stored value for noise, and the stored value must follow every move past it, or the next
      * run's dead zone would measure from a stale value and flip the cutoffs back. */
-    public static List<Integer> writeIds(Map<Integer, ScoreCard> scorecards, Map<Integer, StoredScore> stored,
+    public static List<Integer> writeIds(Map<Integer, ScoreCard> scorecards, IntFunction<StoredScore> stored,
                                          double floor) {
         List<Integer> out = new ArrayList<>();
         for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
             ScoreCard card = entry.getValue();
             if (card.getInfluence() <= floor) continue;
-            StoredScore prev = stored.get(entry.getKey());
+            StoredScore prev = stored.apply(entry.getKey());
             if (prev == null
                     || prev.influence() == null
                     || Double.compare(prev.influence(), card.getInfluence()) != 0
@@ -90,12 +92,12 @@ public final class PostRun {
     }
 
     /** Scorecards at or below the persist floor that still have any score stored. */
-    public static List<Integer> clearIds(Map<Integer, ScoreCard> scorecards, Map<Integer, StoredScore> stored,
+    public static List<Integer> clearIds(Map<Integer, ScoreCard> scorecards, IntFunction<StoredScore> stored,
                                          double floor) {
         List<Integer> out = new ArrayList<>();
         for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
             if (entry.getValue().getInfluence() > floor) continue;
-            StoredScore prev = stored.get(entry.getKey());
+            StoredScore prev = stored.apply(entry.getKey());
             if (prev != null && (prev.influence() != null || prev.hops() != null
                     || prev.trustedFollowers() != null)) {
                 out.add(entry.getKey());

@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class RememberedScoresTest {
 
@@ -73,12 +75,15 @@ class RememberedScoresTest {
         scores.scoresOf(OBSERVER);
         scores.scoresFor(OBSERVER, List.of(90, 91));
 
-        assertEquals(Map.of(10, TEN, 20, TWENTY, 90, NINETY), scores.held());
+        assertSame(TEN, scores.held(10));
+        assertSame(TWENTY, scores.held(20));
+        assertSame(NINETY, scores.held(90));
+        assertNull(scores.held(91));
     }
 
     @Test
     void nothingIsReadUntilItIsAsked() {
-        assertEquals(Map.of(), scores.held());
+        assertNull(scores.held(10));
         assertEquals(0, store.readsOfAll);
     }
 }

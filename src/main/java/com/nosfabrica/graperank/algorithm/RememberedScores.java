@@ -13,15 +13,17 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * One run's reads of the Observer's stored scores, kept: the algorithm and the stage that runs
+ * One run's reads of the Observer's stored scores, kept: the algorithm and the step that runs
  * after it compare against the same values, read once. One Observer per run.
+ *
+ * What the store returned is kept as it came, not copied; scores looked up one by one sit beside it.
  */
 public final class RememberedScores implements StoredScores {
 
     private final StoredScores store;
-    private final Map<Integer, StoredScore> held = new HashMap<>();
+    private Map<Integer, StoredScore> all;
+    private final Map<Integer, StoredScore> lookedUp = new HashMap<>();
     private final Set<Integer> askedFor = new HashSet<>();
-    private boolean readAll;
 
     public RememberedScores(StoredScores store) {
         this.store = store;
@@ -29,11 +31,8 @@ public final class RememberedScores implements StoredScores {
 
     @Override
     public synchronized Map<Integer, StoredScore> scoresOf(int observer) {
-        if (!readAll) {
-            held.putAll(store.scoresOf(observer));
-            readAll = true;
-        }
-        return Collections.unmodifiableMap(held);
+        if (all == null) all = store.scoresOf(observer);
+        return Collections.unmodifiableMap(all);
     }
 
     /** From what is held; an id never seen is asked of the store, once. */
@@ -41,24 +40,20 @@ public final class RememberedScores implements StoredScores {
     public synchronized Map<Integer, StoredScore> scoresFor(int observer, Collection<Integer> observees) {
         List<Integer> unseen = new ArrayList<>();
         for (Integer id : observees) {
-            if (!held.containsKey(id) && askedFor.add(id)) unseen.add(id);
+            if (held(id) == null && askedFor.add(id)) unseen.add(id);
         }
-        if (!unseen.isEmpty()) held.putAll(store.scoresFor(observer, unseen));
+        if (!unseen.isEmpty()) lookedUp.putAll(store.scoresFor(observer, unseen));
         Map<Integer, StoredScore> out = new HashMap<>();
         for (Integer id : observees) {
-            StoredScore score = held.get(id);
+            StoredScore score = held(id);
             if (score != null) out.put(id, score);
         }
         return out;
     }
 
-    /** Whether the Observer's scores were read in full. */
-    public synchronized boolean readAll() {
-        return readAll;
-    }
-
-    /** Every stored score read so far in this run. */
-    public synchronized Map<Integer, StoredScore> held() {
-        return Collections.unmodifiableMap(held);
+    /** What this run has read for [observee], or null. Reads nothing. */
+    public synchronized StoredScore held(int observee) {
+        StoredScore score = all == null ? null : all.get(observee);
+        return score != null ? score : lookedUp.get(observee);
     }
 }

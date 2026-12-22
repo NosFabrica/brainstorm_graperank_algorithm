@@ -3,10 +3,8 @@ package com.nosfabrica.graperank.algorithm;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.nosfabrica.graperank.db.Input;
-import com.nosfabrica.graperank.db.StoredScore;
 import com.nosfabrica.graperank.grape.GrapeRankResult;
 
-import java.util.Map;
 import java.util.Set;
 
 /** One way of scoring an Observer's network, registered under a unique name. `P` is its params. */
@@ -47,10 +45,9 @@ public interface ScoreAlgorithm<P> {
                 RememberedScores remembered = new RememberedScores(context.storedScores());
                 ScoredRun scored = ScoreAlgorithm.this.run(request.keeping(declaration), params,
                         new RunContext(context.graph(), remembered).only(declaration.inputs()));
-                Map<Integer, StoredScore> stored = declaration.inputs().contains(Input.STORED_SCORES)
-                        ? remembered.held()
-                        : remembered.scoresOf(request.observer());
-                return PostRun.complete(scored, stored, startedAt);
+                // An algorithm that reads stored scores decides what is read; for one that does not, they are read here.
+                if (!declaration.inputs().contains(Input.STORED_SCORES)) remembered.scoresOf(request.observer());
+                return PostRun.complete(scored, remembered::held, startedAt);
             }
 
             @Override
