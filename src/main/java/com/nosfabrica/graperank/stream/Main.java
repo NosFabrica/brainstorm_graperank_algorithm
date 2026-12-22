@@ -38,8 +38,7 @@ import com.nosfabrica.graperank.grape.GrapeRankResult;
 
 public class Main {
 
-    private static final List<String> SERVED = ServedAlgorithms.parse(System.getenv("SERVED_ALGORITHMS"));
-    private static final String[] QUEUE_NAMES = Scheduler.resolve(SERVED);
+    private static final String[] QUEUE_NAMES = Scheduler.resolve();
     private static final String JOB_STARTED_QUEUE_NAME = "job_started_queue";
 
     private static final String REDIS_HOST = System.getenv("REDIS_HOST");
@@ -54,7 +53,7 @@ public class Main {
     private static final ObjectMapper mapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .configure(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES, true);
-    private static final AlgorithmRegistry ALGORITHMS = AlgorithmRegistry.standard().only(SERVED);
+    private static final AlgorithmRegistry ALGORITHMS = AlgorithmRegistry.standard();
     private static final ExecutorService executor = Executors.newFixedThreadPool(4);
     // Heartbeats for the running job and the stale-claim reaper (JobLease).
     private static final ScheduledExecutorService leaseTimer = Executors.newScheduledThreadPool(1, r -> {
@@ -110,7 +109,7 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        // A worker that cannot feed an algorithm it serves does not start.
+        // A worker that cannot feed one of its algorithms does not start.
         ALGORITHMS.requireInputs(WorkerInputs.bySource(snapshots != null));
         Runtime.getRuntime().addShutdownHook(new Thread(neo4jHelper::close));
         if (snapshots != null) {

@@ -8,8 +8,6 @@ import com.nosfabrica.graperank.algorithm.GrapeRankScoreAlgorithm;
 import com.nosfabrica.graperank.algorithm.UnknownAlgorithmException;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -80,19 +78,5 @@ class RequestedRunTest {
     void aRequestWithNoParamsAtAllIsMalformed() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> RequestedRun.of(request(), served));
         assertEquals(IllegalArgumentException.class, e.getClass());
-    }
-
-    @Test
-    void aWorkerServesOnlyTheAlgorithmsItIsToldTo() {
-        assertEquals(List.of("graperank"), ServedAlgorithms.parse(null));
-        assertEquals(List.of("graperank"), ServedAlgorithms.parse("  "));
-        assertEquals(List.of("graperank", "graperank_v2"), ServedAlgorithms.parse("graperank, graperank_v2"));
-    }
-
-    @Test
-    void aWorkerToldToServeAnAlgorithmItDoesNotHaveDoesNotStart() {
-        UnknownAlgorithmException e = assertThrows(UnknownAlgorithmException.class,
-                () -> AlgorithmRegistry.standard().only(List.of("graperank", "graperank_v2")));
-        assertTrue(e.getMessage().contains("graperank_v2"), e.getMessage());
     }
 }

@@ -46,11 +46,9 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
 - **Which algorithm a request gets.** The request's `algorithm` names it; one that names none
   (an older server) gets `graperank`. Its params come from `params`, else from
   `graperank_params`. The run's summary names the algorithm and its revision.
-- **Which algorithms a worker serves:** `SERVED_ALGORITHMS`, comma-separated, `graperank` when
-  unset. Each algorithm has its own lanes, `<algorithm>:<lane>`, and `graperank` keeps the bare
-  names (`Scheduler`, the same names as the server's `scheduler_lanes.py`), so a worker never
-  takes a request for an algorithm it does not serve. One that arrives anyway fails with
-  `UNKNOWN_ALGORITHM`. A worker told to serve an algorithm it does not have does not start.
+- **Lanes are shared.** Every algorithm's requests go through the same lanes, and every worker
+  runs every algorithm in the registry. A request for one this worker does not have (an older
+  worker) fails with `UNKNOWN_ALGORITHM`.
 - **Inputs.** An algorithm declares the `Input`s it reads (`follow-walk`, `incoming-relationships`,
   `designations`, `nip05-status`, `stored-scores`). A run hands it only those: reading another one
   fails the run. At startup the worker checks every algorithm against the inputs each graph it can
