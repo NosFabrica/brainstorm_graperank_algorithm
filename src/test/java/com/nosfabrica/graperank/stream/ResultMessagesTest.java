@@ -159,6 +159,17 @@ class ResultMessagesTest {
     }
 
     @Test
+    void theCardMessagesNameThemTooSoTheServerCanCheckTheExtras() throws Exception {
+        Map<String, String> messages = ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false, "graperank", 3);
+        for (String queue : List.of(ResultMessages.ASSERTIONS_QUEUE, ResultMessages.SCORECARDS_QUEUE)) {
+            JsonNode result = new ObjectMapper().readTree(messages.get(queue)).get("result");
+            assertEquals("graperank", result.get("algorithm").asText());
+            assertEquals(3, result.get("revision").asInt());
+            assertFalse(message(queue, false, List.of()).has("algorithm"));
+        }
+    }
+
+    @Test
     void aFailedRunNamesThemTooWhenTheyAreKnown() throws Exception {
         GrapeRankError error = new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "not connected");
 

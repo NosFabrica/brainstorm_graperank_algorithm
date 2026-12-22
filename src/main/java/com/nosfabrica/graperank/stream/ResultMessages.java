@@ -48,13 +48,13 @@ final class ResultMessages {
                                   String algorithm, Integer revision) throws JsonProcessingException {
         Map<String, String> messages = new LinkedHashMap<>();
         messages.put(SUMMARY_QUEUE, json(RunSummary.of(run, observer, verifiedLine, compromised, algorithm, revision)));
-        messages.put(ASSERTIONS_QUEUE, assertions(run, observer));
-        messages.put(SCORECARDS_QUEUE, scorecards(run, observer, fullScores));
+        messages.put(ASSERTIONS_QUEUE, assertions(run, observer, algorithm, revision));
+        messages.put(SCORECARDS_QUEUE, scorecards(run, observer, fullScores, algorithm, revision));
         return messages;
     }
 
     /** `run:assertions`: every card the server could publish, and which of them changed. */
-    private static String assertions(GrapeRankResult run, String observer) {
+    private static String assertions(GrapeRankResult run, String observer, String algorithm, Integer revision) {
         Scorecards scores = run.scores();
         double least = Constants.PUBLISH_CUTOFF - PUBLISH_MARGIN;
         Set<Integer> changed = new HashSet<>(run.changedScoreIds());
@@ -62,6 +62,7 @@ final class ResultMessages {
             json.writeStringField("observer", observer);
             json.writeBooleanField("success", run.success());
             json.writeNumberField("publishCutoff", Constants.PUBLISH_CUTOFF);
+            scoredBy(json, algorithm, revision);
             cards(json, scores, row -> scores.influence(row) >= least);
             json.writeArrayFieldStart("changedScoreIds");
             for (int row = 0; row < scores.size(); row++) {
@@ -73,13 +74,15 @@ final class ResultMessages {
 
     /** `run:scorecards`: the cards to store and the stored scores to clear. [fullScores]: the
      * server asked for every score above the persist floor, not only the changed ones. */
-    private static String scorecards(GrapeRankResult run, String observer, boolean fullScores) {
+    private static String scorecards(GrapeRankResult run, String observer, boolean fullScores,
+                                     String algorithm, Integer revision) {
         Scorecards scores = run.scores();
         Set<Integer> write = fullScores ? Set.of() : new HashSet<>(run.writeIds());
         return written(json -> {
             json.writeStringField("observer", observer);
             json.writeBooleanField("success", run.success());
             json.writeBooleanField("fullScores", fullScores);
+            scoredBy(json, algorithm, revision);
             cards(json, scores, fullScores
                     ? row -> scores.influence(row) > run.persistFloor()
                     : row -> write.contains(scores.id(row)));
@@ -87,6 +90,12 @@ final class ResultMessages {
             for (int id : run.clearIds()) json.writeNumber(id);
             json.writeEndArray();
         });
+    }
+
+    /** What scored the cards, so the server can hold them to that algorithm's declaration. */
+    private static void scoredBy(JsonGenerator json, String algorithm, Integer revision) throws IOException {
+        if (algorithm != null) json.writeStringField("algorithm", algorithm);
+        if (revision != null) json.writeNumberField("revision", revision);
     }
 
     private static void cards(JsonGenerator json, Scorecards scores, IntPredicate sent) throws IOException {

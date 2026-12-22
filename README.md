@@ -46,6 +46,13 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
 - **Which algorithm a request gets.** The request's `algorithm` names it; one that names none
   (an older server) gets `graperank`. Its params come from `params`, else from
   `graperank_params`. The run's summary names the algorithm and its revision.
+- **What a Scorecard carries.** Every algorithm gives Influence and hops; the counts beyond them
+  are its extras, declared by name (`graperank`: `trusted_followers`, `trusted_reporters`,
+  `trusted_muters`). A run's Scorecards are columns (`Scorecards`), not one object per user. A run
+  that lacks a declared extra, or has an Influence outside 0..1, fails before anything is sent.
+  `run:assertions` and `run:scorecards` name the algorithm, its revision and the extras, and each
+  card carries hops, Influence and those extras; brainstorm_server refuses a message that lacks an
+  extra its own declaration of the algorithm lists.
 - **`graperank_jacobi`** is GrapeRank with synchronous rounds: every user's Influence comes from
   the round before, so the order users are held in moves no score beyond rounding, and a round is
   spread over every core the JVM may use (`availableProcessors`). Same inputs and params as
