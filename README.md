@@ -55,6 +55,9 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
   extra its own declaration of the algorithm lists. `run:assertions` holds a card per user;
   `run:scorecards` holds the scores as one array per field (`columns`: `ids`, `influence`, `hops`,
   each extra), which the server writes by User id.
+- **Tiers** are the same for every algorithm. The one part an algorithm declares is its flagged
+  rule: how many trusted reporters flag a user at or below the verified line (`graperank`: 2;
+  none declared flags nobody). The run's tier counts use it; the server declares the same rule.
 - **`graperank_jacobi`** is GrapeRank with synchronous rounds: every user's Influence comes from
   the round before, so the order users are held in moves no score beyond rounding, and a round is
   spread over every core the JVM may use (`availableProcessors`). Same inputs and params as

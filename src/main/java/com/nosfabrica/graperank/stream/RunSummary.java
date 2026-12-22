@@ -17,9 +17,9 @@ record RunSummary(String observer, boolean success, GrapeRankError error, Intege
                   @JsonInclude(JsonInclude.Include.NON_NULL) Integer revision) {
 
     static RunSummary of(GrapeRankResult run, String observer, double verifiedLine, Collection<Integer> compromised,
-                         String algorithm, Integer revision) {
+                         String algorithm, Integer revision, Integer flaggedReporters) {
         return new RunSummary(observer, run.success(), run.error(), run.rounds(), run.durationSeconds(),
-                TierCounts.of(run.scores(), verifiedLine, compromised), algorithm, revision);
+                TierCounts.of(run.scores(), verifiedLine, compromised, flaggedReporters), algorithm, revision);
     }
 
     /** A run that produced no result: the only message it sends. */

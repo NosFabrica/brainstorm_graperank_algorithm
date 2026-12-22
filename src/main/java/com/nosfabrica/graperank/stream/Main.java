@@ -320,7 +320,8 @@ public class Main {
             long publishStart = System.currentTimeMillis();
             Map<String, String> messages = ResultMessages.of(result, observer,
                     requested.run().verifiedLine(), compromisedIds, RequestFields.flag(parsed, "full_scores"),
-                    requested.algorithm().name(), requested.algorithm().revision());
+                    requested.algorithm().name(), requested.algorithm().revision(),
+                    requested.algorithm().declaration().flaggedReporters());
             ResultPayload.publish(redis, privateId, messages);
             System.out.println("TIMING result messages took "
                     + (System.currentTimeMillis() - publishStart) / 1000.0 + " seconds");

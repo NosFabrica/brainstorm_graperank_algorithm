@@ -60,6 +60,7 @@ class GraperankJacobiTest {
         assertEquals(graperank.defaultParams(), jacobi.defaultParams());
         assertEquals(graperank.requiredParams(), jacobi.requiredParams());
         assertEquals(graperank.declaration(), jacobi.declaration());
+        assertEquals(2, graperank.declaration().flaggedReporters());
     }
 
     @Test

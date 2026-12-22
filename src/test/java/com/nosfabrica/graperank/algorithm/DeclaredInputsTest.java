@@ -29,7 +29,7 @@ class DeclaredInputsTest {
     }
 
     private static ProbeAlgorithm probe(Set<Input> inputs, BiConsumer<RunRequest, RunContext> body) {
-        return new ProbeAlgorithm("probe", new Declaration(true, true, inputs, List.of()), body);
+        return new ProbeAlgorithm("probe", new Declaration(true, true, inputs, List.of(), null), body);
     }
 
     private void run(ProbeAlgorithm algorithm, List<String> designated, List<String> compromised) {
@@ -97,7 +97,7 @@ class DeclaredInputsTest {
     @Test
     void designatedAndCompromisedKeysReachAnAlgorithmThatHonoursThem() {
         List<RunRequest> seen = new ArrayList<>();
-        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(true, true, Set.of(), List.of()),
+        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(true, true, Set.of(), List.of(), null),
                 (request, context) -> seen.add(request));
 
         run(algorithm, List.of(graph.pubkeys().get(3)), List.of(graph.pubkeys().get(4), graph.pubkeys().get(5)));
@@ -109,7 +109,7 @@ class DeclaredInputsTest {
     @Test
     void theyDoNotReachOneThatDoesNot() {
         List<RunRequest> seen = new ArrayList<>();
-        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(false, false, Set.of(), List.of()),
+        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(false, false, Set.of(), List.of(), null),
                 (request, context) -> seen.add(request));
 
         run(algorithm, List.of(graph.pubkeys().get(3)), List.of(graph.pubkeys().get(4), graph.pubkeys().get(5)));

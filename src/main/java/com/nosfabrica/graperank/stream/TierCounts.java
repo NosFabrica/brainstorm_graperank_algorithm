@@ -1,5 +1,6 @@
 package com.nosfabrica.graperank.stream;
 
+import com.nosfabrica.graperank.algorithm.GrapeRankScoreAlgorithm;
 import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.Collection;
@@ -23,25 +24,32 @@ final class TierCounts {
 
     private TierCounts() {}
 
+    /** Under GrapeRank's flagged rule. */
     static String tierOf(double influence, int trustedReporters, double verifiedLine) {
+        return tierOf(influence, trustedReporters, verifiedLine, GrapeRankScoreAlgorithm.FLAGGED_REPORTERS);
+    }
+
+    /** [flaggedReporters]: the algorithm's declared rule; null flags nobody. */
+    static String tierOf(double influence, int trustedReporters, double verifiedLine, Integer flaggedReporters) {
         if (influence > verifiedLine) {
             if (influence >= HIGH) return "high";
             if (influence >= MEDIUM_HIGH) return "medium_high";
             if (influence >= MEDIUM) return "medium";
             return "medium_low";
         }
-        return trustedReporters >= 2 ? FLAGGED : "low";
+        return flaggedReporters != null && trustedReporters >= flaggedReporters ? FLAGGED : "low";
     }
 
     /** Compromised users are counted in no tier. */
     static Map<String, Map<Integer, Integer>> of(Scorecards scores, double verifiedLine,
-                                                 Collection<Integer> compromised) {
+                                                 Collection<Integer> compromised, Integer flaggedReporters) {
         Map<String, Map<Integer, Integer>> counts = new LinkedHashMap<>();
         for (String name : NAMES) counts.put(name, new TreeMap<>());
         Set<Integer> skip = new HashSet<>(compromised);
         for (int row = 0; row < scores.size(); row++) {
             if (skip.contains(scores.id(row))) continue;
-            counts.get(tierOf(scores.influence(row), scores.extra(Scorecards.TRUSTED_REPORTERS, row), verifiedLine))
+            counts.get(tierOf(scores.influence(row), scores.extra(Scorecards.TRUSTED_REPORTERS, row), verifiedLine,
+                            flaggedReporters))
                     .merge(scores.hops(row), 1, Integer::sum);
         }
         return counts;

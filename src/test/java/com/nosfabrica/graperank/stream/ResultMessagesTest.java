@@ -164,6 +164,23 @@ class ResultMessagesTest {
     }
 
     @Test
+    void anAlgorithmThatDeclaresNoFlaggedRuleFlagsNobody() throws Exception {
+        JsonNode counts = new ObjectMapper().readTree(
+                ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false, "probe", 1, null).get("run:summary"))
+                .get("result").get("countValues");
+
+        assertEquals("{}", counts.get(TierCounts.FLAGGED).toString());
+        assertEquals("{\"2\":1,\"3\":2,\"999\":1}", counts.get("low").toString());
+        assertEquals("low", TierCounts.tierOf(0.02, 9, 0.02, null));
+    }
+
+    @Test
+    void anotherFlaggedRuleIsAppliedAsDeclared() {
+        assertEquals("low", TierCounts.tierOf(0.02, 3, 0.02, 4));
+        assertEquals(TierCounts.FLAGGED, TierCounts.tierOf(0.02, 4, 0.02, 4));
+    }
+
+    @Test
     void theSummaryNamesTheAlgorithmAndRevisionThatScoredTheRun() throws Exception {
         JsonNode result = new ObjectMapper().readTree(
                 ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false, "graperank", 3).get("run:summary")).get("result");

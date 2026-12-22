@@ -3,6 +3,7 @@ package com.nosfabrica.graperank.stream;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nosfabrica.graperank.algorithm.GrapeRankScoreAlgorithm;
 import com.nosfabrica.graperank.algorithm.Scorecards;
 import com.nosfabrica.graperank.grape.Constants;
 import com.nosfabrica.graperank.grape.GrapeRankError;
@@ -42,12 +43,22 @@ final class ResultMessages {
         return of(run, observer, verifiedLine, compromised, fullScores, null, null);
     }
 
-    /** JSON by queue. [algorithm], [revision]: what scored the run, named in each message. */
+    /** JSON by queue, tiers counted under GrapeRank's flagged rule. */
     static Map<String, String> of(GrapeRankResult run, String observer, double verifiedLine,
                                   Collection<Integer> compromised, boolean fullScores,
                                   String algorithm, Integer revision) throws JsonProcessingException {
+        return of(run, observer, verifiedLine, compromised, fullScores, algorithm, revision,
+                GrapeRankScoreAlgorithm.FLAGGED_REPORTERS);
+    }
+
+    /** JSON by queue. [algorithm], [revision]: what scored the run, named in each message.
+     * [flaggedReporters]: the algorithm's declared flagged rule; null flags nobody. */
+    static Map<String, String> of(GrapeRankResult run, String observer, double verifiedLine,
+                                  Collection<Integer> compromised, boolean fullScores,
+                                  String algorithm, Integer revision, Integer flaggedReporters)
+            throws JsonProcessingException {
         Map<String, String> messages = new LinkedHashMap<>();
-        messages.put(SUMMARY_QUEUE, json(RunSummary.of(run, observer, verifiedLine, compromised, algorithm, revision)));
+        messages.put(SUMMARY_QUEUE, json(RunSummary.of(run, observer, verifiedLine, compromised, algorithm, revision, flaggedReporters)));
         messages.put(ASSERTIONS_QUEUE, assertions(run, observer, algorithm, revision));
         messages.put(SCORECARDS_QUEUE, scorecards(run, observer, fullScores, algorithm, revision));
         return messages;

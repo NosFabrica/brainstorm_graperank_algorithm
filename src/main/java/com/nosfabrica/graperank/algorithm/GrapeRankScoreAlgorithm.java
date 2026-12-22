@@ -23,6 +23,8 @@ public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankPa
 
     public static final String NAME = "graperank";
     public static final String JACOBI_NAME = "graperank_jacobi";
+    /** A user at or below the verified line with this many trusted reporters is flagged. */
+    public static final int FLAGGED_REPORTERS = 2;
 
     private final String name;
     private final Sweep sweep;
@@ -67,7 +69,8 @@ public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankPa
     @Override
     public Declaration declaration() {
         return new Declaration(true, true, EnumSet.allOf(Input.class),
-                List.of(Scorecards.TRUSTED_FOLLOWERS, Scorecards.TRUSTED_REPORTERS, Scorecards.TRUSTED_MUTERS));
+                List.of(Scorecards.TRUSTED_FOLLOWERS, Scorecards.TRUSTED_REPORTERS, Scorecards.TRUSTED_MUTERS),
+                FLAGGED_REPORTERS);
     }
 
     @Override

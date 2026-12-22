@@ -16,7 +16,9 @@ import java.util.Set;
  * `extras`: the counts on each of its Scorecards, by name. A run that lacks one fails, and the
  * result messages carry these and no others. brainstorm_server declares the same names
  * (`algorithm_descriptors.py`).
+ * `flaggedReporters`: how many trusted reporters flag a user at or below the verified line when a
+ * run's tiers are counted; null flags nobody. The server declares the same rule.
  */
 public record Declaration(boolean honoursCompromisedKeys, boolean honoursDesignations, Set<Input> inputs,
-                          List<String> extras) {
+                          List<String> extras, Integer flaggedReporters) {
 }
