@@ -50,6 +50,9 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
 - **Adding an input:** a new `Input`; the read on `WorkerGraph` (or a new store) with an adapter in
   every graph that can provide it, and its name in that graph's `INPUTS`; the guard in
   `DeclaredGraph`. An algorithm then declares it.
+- **After any algorithm** the worker works out what to publish again, store and clear against
+  the Observer's stored scores (`PostRun`): an algorithm only scores. Those stored scores are
+  read once per run and kept (`RememberedScores`), for the algorithm and for that step.
 - **Designated and compromised keys** come with the request. An algorithm that declares it does
   not honour them is not handed them.
 - **Tests every algorithm passes:** `AlgorithmContractTest`, and `GoldenScoresTest`, which keeps

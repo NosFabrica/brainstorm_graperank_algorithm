@@ -1,5 +1,8 @@
 package com.nosfabrica.graperank.grape;
 
+import com.nosfabrica.graperank.algorithm.PostRun;
+import com.nosfabrica.graperank.algorithm.RememberedScores;
+import com.nosfabrica.graperank.algorithm.ScoredRun;
 import com.nosfabrica.graperank.db.Edges;
 import com.nosfabrica.graperank.db.IncomingRelationships;
 import com.nosfabrica.graperank.db.ReachableUser;
@@ -252,9 +255,8 @@ public class GrapeRankAlgorithm {
      * `compromised`: keys brainstorm_server marks compromised. Each is held at Influence 0 (see
      * {@link ScoreGraph#compromise}), so nothing it rates counts, even when the Observer designated
      * it. The Observer itself is never zeroed: a run is its own perspective. */
-    public GrapeRankResult graperankAllSteps(int observer, GrapeRankParams params,
-                                               Collection<Integer> designated, Collection<Integer> compromised) {
-        long startTime = System.currentTimeMillis();
+    public ScoredRun score(int observer, GrapeRankParams params,
+                           Collection<Integer> designated, Collection<Integer> compromised) {
 
         long reachStartTime = System.currentTimeMillis();
         Map<Integer, ReachableUser> reachable = reachable(observer);
@@ -380,46 +382,7 @@ public class GrapeRankAlgorithm {
         System.out.println("TIMING trusted follower/reporter counts took "
                 + (System.currentTimeMillis() - trustedStartTime) / 1000.0 + " seconds");
 
-        long diffStartTime = System.currentTimeMillis();
-        List<Integer> changedScoreIds = new ArrayList<>();
-        List<Integer> droppedBelowCutoffIds = new ArrayList<>();
-        double cutoff = Constants.PUBLISH_CUTOFF;
-
-        for (int i = 0; i < n; i++) {
-            int id = graph.userIds[i];
-            double newScore = graph.influence[i];
-            double newRounded = Math.round(newScore * 100.0) / 100.0;
-
-            Double prev = storedInfluence.get(id);
-            boolean hasPrev = prev != null;
-            double prevRounded = hasPrev ? Math.round(prev * 100.0) / 100.0 : 0.0;
-
-            // Compare on the 2-decimal rounded value, matching the publish/index
-            // gates (`round(influence, 2) >= cutoff` on both the relay and Vespa
-            // sides). Using the raw score here would miss a new score like 0.0195
-            // that rounds to 0.02 (published, but not flagged as changed).
-            if (hasPrev && prevRounded >= cutoff && newRounded < cutoff) {
-                droppedBelowCutoffIds.add(id);
-            } else if (hasPrev) {
-                if (Double.compare(newRounded, prevRounded) != 0) {
-                    changedScoreIds.add(id);
-                }
-            } else if (newRounded >= cutoff) {
-                changedScoreIds.add(id);
-            }
-        }
-
-        System.out.println("TIMING changed/dropped diff took "
-                + (System.currentTimeMillis() - diffStartTime) / 1000.0 + " seconds");
-
         Map<Integer, ScoreCard> scorecards = graph.toScorecards(params.verifiedFollowersInfluenceCutoff());
-        List<Integer> writeIds = writeIds(scorecards, stored, Constants.PERSIST_FLOOR);
-        List<Integer> clearIds = clearIds(scorecards, stored, Constants.PERSIST_FLOOR);
-        System.out.println("TIMING scorecard write set: " + writeIds.size() + " of " + scorecards.size()
-                + ", clear set: " + clearIds.size());
-
-        long finalTime = System.currentTimeMillis() - startTime;
-        System.out.println("Entire process took " + (finalTime) / 1000.0 + " seconds");
 
         // Graph users only: designated keys are added regardless of the graph, so an
         // Observer with no follows but a kind-10040 is still "not connected".
@@ -428,44 +391,16 @@ public class GrapeRankAlgorithm {
                 ? null
                 : new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "Observer is not connected to any other users in the graph");
 
-        return new GrapeRankResult(scorecards, rounds, finalTime / 1000.0, success, changedScoreIds,
-                droppedBelowCutoffIds, writeIds, clearIds, Constants.PERSIST_FLOOR, error);
+        return new ScoredRun(scorecards, rounds, success, error);
     }
 
-    /** Scorecards above the persist floor whose persisted fields differ from what is stored, or
-     * that have none stored. Influence is compared exactly: the dead zone already returned the
-     * stored value for noise, and the stored value must follow every move past it, or the next
-     * run's dead zone would measure from a stale value and flip the cutoffs back. */
-    static List<Integer> writeIds(Map<Integer, ScoreCard> scorecards, Map<Integer, ReachableUser> stored,
-                                       double floor) {
-        List<Integer> out = new ArrayList<>();
-        for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
-            ScoreCard card = entry.getValue();
-            if (card.getInfluence() <= floor) continue;
-            ReachableUser prev = stored.get(entry.getKey());
-            if (prev == null
-                    || prev.storedInfluence() == null
-                    || Double.compare(prev.storedInfluence(), card.getInfluence()) != 0
-                    || !Long.valueOf(card.getHops()).equals(prev.storedHops())
-                    || !Long.valueOf(card.getTrustedFollowers()).equals(prev.storedTrustedFollowers())) {
-                out.add(entry.getKey());
-            }
-        }
-        return out;
-    }
-
-    /** Scorecards at or below the persist floor that still have any score stored. */
-    static List<Integer> clearIds(Map<Integer, ScoreCard> scorecards, Map<Integer, ReachableUser> stored,
-                                       double floor) {
-        List<Integer> out = new ArrayList<>();
-        for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
-            if (entry.getValue().getInfluence() > floor) continue;
-            ReachableUser prev = stored.get(entry.getKey());
-            if (prev != null && (prev.storedInfluence() != null || prev.storedHops() != null
-                    || prev.storedTrustedFollowers() != null)) {
-                out.add(entry.getKey());
-            }
-        }
-        return out;
+    /** {@link #score} and what the pipeline works out after it ({@link PostRun}), for a caller
+     * that runs GrapeRank on its own. */
+    public GrapeRankResult graperankAllSteps(int observer, GrapeRankParams params,
+                                               Collection<Integer> designated, Collection<Integer> compromised) {
+        long startTime = System.currentTimeMillis();
+        RememberedScores remembered = new RememberedScores(scores);
+        ScoredRun scored = new GrapeRankAlgorithm(graph, remembered).score(observer, params, designated, compromised);
+        return PostRun.complete(scored, remembered.held(), startTime);
     }
 }

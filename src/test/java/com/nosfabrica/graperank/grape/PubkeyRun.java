@@ -39,10 +39,16 @@ public final class PubkeyRun {
     private final PubkeyRelationshipsCache cache;
     private final Map<String, Integer> ids = new HashMap<>();
     private final List<String> pubkeys = new ArrayList<>();
+    private int readsOfAllStoredScores;
 
     public PubkeyRun(PubkeyGraphDB graph, PubkeyRelationshipsCache cache) {
         this.graph = graph;
         this.cache = cache;
+    }
+
+    /** How many times a run read all of the Observer's stored scores. */
+    public int readsOfAllStoredScores() {
+        return readsOfAllStoredScores;
     }
 
     synchronized int idOf(String pubkey) {
@@ -167,6 +173,7 @@ public final class PubkeyRun {
 
         @Override
         public Map<Integer, StoredScore> scoresOf(int observerId) {
+            readsOfAllStoredScores++;
             Map<Integer, StoredScore> out = new HashMap<>();
             known.forEach((pubkey, user) -> {
                 StoredScore score = stored(user);

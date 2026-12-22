@@ -9,7 +9,6 @@ import com.nosfabrica.graperank.db.Input;
 import com.nosfabrica.graperank.grape.Constants;
 import com.nosfabrica.graperank.grape.GrapeRankAlgorithm;
 import com.nosfabrica.graperank.grape.GrapeRankParams;
-import com.nosfabrica.graperank.grape.GrapeRankResult;
 
 import java.lang.reflect.RecordComponent;
 import java.util.EnumSet;
@@ -65,9 +64,9 @@ public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankPa
     }
 
     @Override
-    public GrapeRankResult run(RunRequest request, GrapeRankParams params, RunContext context) {
+    public ScoredRun run(RunRequest request, GrapeRankParams params, RunContext context) {
         return new GrapeRankAlgorithm(context.graph(), context.storedScores())
-                .graperankAllSteps(request.observer(), params, request.designated(), request.compromised());
+                .score(request.observer(), params, request.designated(), request.compromised());
     }
 
     @Override

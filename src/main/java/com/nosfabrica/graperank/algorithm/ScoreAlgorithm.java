@@ -2,8 +2,11 @@ package com.nosfabrica.graperank.algorithm;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nosfabrica.graperank.db.Input;
+import com.nosfabrica.graperank.db.StoredScore;
 import com.nosfabrica.graperank.grape.GrapeRankResult;
 
+import java.util.Map;
 import java.util.Set;
 
 /** One way of scoring an Observer's network, registered under a unique name. `P` is its params. */
@@ -26,8 +29,8 @@ public interface ScoreAlgorithm<P> {
     /** @throws IllegalArgumentException when the payload is absent or a required param is missing. */
     P parseParams(JsonNode payload);
 
-    /** One full run for the request's Observer. */
-    GrapeRankResult run(RunRequest request, P params, RunContext context);
+    /** Scores the request's Observer's network. */
+    ScoredRun run(RunRequest request, P params, RunContext context);
 
     /** The Influence a user must be above for the tier bands to apply, under these params. */
     double verifiedLine(P params);
@@ -38,8 +41,16 @@ public interface ScoreAlgorithm<P> {
         return new PreparedRun() {
             @Override
             public GrapeRankResult run(RunRequest request, RunContext context) {
+                long startedAt = System.currentTimeMillis();
                 Declaration declaration = declaration();
-                return ScoreAlgorithm.this.run(request.keeping(declaration), params, context.only(declaration.inputs()));
+                // One read of the stored scores for the algorithm and for what follows it.
+                RememberedScores remembered = new RememberedScores(context.storedScores());
+                ScoredRun scored = ScoreAlgorithm.this.run(request.keeping(declaration), params,
+                        new RunContext(context.graph(), remembered).only(declaration.inputs()));
+                Map<Integer, StoredScore> stored = declaration.inputs().contains(Input.STORED_SCORES)
+                        ? remembered.held()
+                        : remembered.scoresOf(request.observer());
+                return PostRun.complete(scored, stored, startedAt);
             }
 
             @Override

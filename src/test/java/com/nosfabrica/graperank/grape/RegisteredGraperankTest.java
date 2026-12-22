@@ -2,6 +2,7 @@ package com.nosfabrica.graperank.grape;
 
 import com.nosfabrica.graperank.algorithm.GrapeRankScoreAlgorithm;
 import com.nosfabrica.graperank.rank.ScoreCard;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /** The registered algorithm is today's code and nothing else: the same fixture, run directly and
  * through the registration, gives the same result to the last bit. */
@@ -48,5 +50,16 @@ class RegisteredGraperankTest {
             assertEquals(a.getTrustedReporters(), b.getTrustedReporters(), entry.getKey());
             assertEquals(a.getTrustedMuters(), b.getTrustedMuters(), entry.getKey());
         }
+    }
+
+    @Test
+    void theObserversStoredScoresAreReadOnceForTheAlgorithmAndWhatFollowsIt() {
+        SeededGraph f = SeededGraph.of(12, 500, 12, true);
+        PubkeyRun run = new PubkeyRun(f.graph(), f.cache());
+
+        PubkeyResult result = run.run(graperank, graperank.defaultParams(), f.observer(), f.designated(), List.of());
+
+        assertFalse(result.writePubkeys().isEmpty(), "the run compared its scores with the stored ones");
+        assertEquals(1, run.readsOfAllStoredScores());
     }
 }

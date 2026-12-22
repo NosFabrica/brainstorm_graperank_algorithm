@@ -24,7 +24,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Every registered algorithm scores the same fixed graphs, and what it gave is checked in under
- * its name and revision (`src/test/resources/golden/<name>@<revision>/`). A score that moves
+ * its name and revision (`src/test/resources/golden/<name>@<revision>/`), with what the run would
+ * publish, store and clear. A score that moves
  * without the revision going up fails here, and so does a revision with no results recorded.
  *
  * After a change that is meant to move scores: raise the algorithm's `revision()` and run the
@@ -90,13 +91,17 @@ class GoldenScoresTest {
         ObjectNode out = MAPPER.createObjectNode();
         out.put("success", result.success());
         out.put("rounds", result.rounds());
+        out.set("changed", MAPPER.valueToTree(result.changedScorePubkeys()));
+        out.set("write", MAPPER.valueToTree(result.writePubkeys()));
+        out.set("clear", MAPPER.valueToTree(result.clearPubkeys()));
+        out.put("persistFloor", result.persistFloor());
         out.set("scorecards", MAPPER.valueToTree(new TreeMap<>(result.scorecards())));
         // As it reads back from a file: an infinite `input` is written as text.
         return MAPPER.readTree(MAPPER.writeValueAsString(out));
     }
 
     private static String firstDifference(JsonNode recorded, JsonNode actual) {
-        for (String field : List.of("success", "rounds")) {
+        for (String field : List.of("success", "rounds", "changed", "write", "clear", "persistFloor")) {
             if (!recorded.path(field).equals(actual.path(field))) {
                 return field + ": " + recorded.path(field) + " -> " + actual.path(field);
             }
