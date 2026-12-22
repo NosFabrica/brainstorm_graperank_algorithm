@@ -8,6 +8,7 @@ import com.nosfabrica.graperank.rank.ScoreCard;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -22,8 +23,11 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /** What the pipeline relies on from every registered algorithm, whatever it computes. */
 class AlgorithmContractTest {
 
+    /** Every registered algorithm, and the guide's small one: one input, no extras. */
     static List<ScoreAlgorithm<?>> registered() {
-        return AlgorithmRegistry.standard().all();
+        List<ScoreAlgorithm<?>> all = new ArrayList<>(AlgorithmRegistry.standard().all());
+        all.add(new ByDistance());
+        return all;
     }
 
     private static SeededGraph graph() {

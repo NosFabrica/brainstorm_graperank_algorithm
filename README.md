@@ -39,6 +39,8 @@ A run that failed sends one inline message, to `run:summary` only.
 
 ## Algorithms and their inputs
 
+Adding one: [docs/adding-an-algorithm.md](docs/adding-an-algorithm.md).
+
 The worker runs an algorithm it finds in `AlgorithmRegistry` by name; today there is one,
 `graperank`, and every run gets it. An algorithm is a `ScoreAlgorithm`: a unique name, a revision
 that goes up only when scores can change, its params, and a `Declaration` of what it uses.
