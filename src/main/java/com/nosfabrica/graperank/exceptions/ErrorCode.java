@@ -21,5 +21,8 @@ public enum ErrorCode {
     /** The Observer's own key is marked compromised (brainstorm_server compromised_pubkey): its perspective is
      * whoever holds the key now, so the run is refused. Fix: none — the server stops queuing it; this catches one
      * queued before the marking. */
-    COMPROMISED_OBSERVER;
+    COMPROMISED_OBSERVER,
+    /** The request names an algorithm this worker does not serve: it was put on the wrong lane, or the server
+     * knows an algorithm no worker has yet. Fix: deploy a worker that serves it, or correct the request. */
+    UNKNOWN_ALGORITHM;
 }

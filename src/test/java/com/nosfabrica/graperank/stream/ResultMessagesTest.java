@@ -133,4 +133,26 @@ class ResultMessagesTest {
         assertEquals(TierCounts.FLAGGED, TierCounts.tierOf(0.02, 2, 0.02));
         assertEquals("low", TierCounts.tierOf(0.3, 0, 0.5));
     }
+
+    @Test
+    void theSummaryNamesTheAlgorithmAndRevisionThatScoredTheRun() throws Exception {
+        JsonNode result = new ObjectMapper().readTree(
+                ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false, "graperank", 3).get("run:summary")).get("result");
+
+        assertEquals("graperank", result.get("algorithm").asText());
+        assertEquals(3, result.get("revision").asInt());
+    }
+
+    @Test
+    void aFailedRunNamesThemTooWhenTheyAreKnown() throws Exception {
+        GrapeRankError error = new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "not connected");
+
+        JsonNode known = new ObjectMapper().readTree(ResultMessages.failure(5, error, "graperank", 3)).get("result");
+        JsonNode unknown = new ObjectMapper().readTree(ResultMessages.failure(5, error)).get("result");
+
+        assertEquals("graperank", known.get("algorithm").asText());
+        assertEquals(3, known.get("revision").asInt());
+        assertFalse(unknown.has("algorithm"));
+        assertFalse(unknown.has("revision"));
+    }
 }

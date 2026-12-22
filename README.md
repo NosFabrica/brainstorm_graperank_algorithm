@@ -43,6 +43,14 @@ The worker runs an algorithm it finds in `AlgorithmRegistry` by name; today ther
 `graperank`, and every run gets it. An algorithm is a `ScoreAlgorithm`: a unique name, a revision
 that goes up only when scores can change, its params, and a `Declaration` of what it uses.
 
+- **Which algorithm a request gets.** The request's `algorithm` names it; one that names none
+  (an older server) gets `graperank`. Its params come from `params`, else from
+  `graperank_params`. The run's summary names the algorithm and its revision.
+- **Which algorithms a worker serves:** `SERVED_ALGORITHMS`, comma-separated, `graperank` when
+  unset. Each algorithm has its own lanes, `<algorithm>:<lane>`, and `graperank` keeps the bare
+  names (`Scheduler`, the same names as the server's `scheduler_lanes.py`), so a worker never
+  takes a request for an algorithm it does not serve. One that arrives anyway fails with
+  `UNKNOWN_ALGORITHM`. A worker told to serve an algorithm it does not have does not start.
 - **Inputs.** An algorithm declares the `Input`s it reads (`follow-walk`, `incoming-relationships`,
   `designations`, `nip05-status`, `stored-scores`). A run hands it only those: reading another one
   fails the run. At startup the worker checks every algorithm against the inputs each graph it can
