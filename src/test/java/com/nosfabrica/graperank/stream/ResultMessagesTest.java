@@ -97,7 +97,8 @@ class ResultMessagesTest {
     @Test
     void theScoresQueueGetsOnlyWhatChanged() throws Exception {
         JsonNode result = message(ResultMessages.SCORECARDS_QUEUE, false, List.of());
-        assertEquals(Set.of("2", "5"), cards(result));
+        assertEquals("[2,5]", result.get("columns").get("ids").toString());
+        assertEquals("[1,3]", result.get("columns").get("hops").toString());
         assertEquals("[7]", result.get("clearIds").toString());
         assertFalse(result.get("fullScores").asBoolean());
     }
@@ -105,63 +106,37 @@ class ResultMessagesTest {
     @Test
     void aFullRequestGetsEveryScoreAboveTheFloor() throws Exception {
         JsonNode result = message(ResultMessages.SCORECARDS_QUEUE, true, List.of());
-        assertEquals(Set.of("1", "2", "3", "4", "5"), cards(result));
+        assertEquals("[1,2,3,4,5]", result.get("columns").get("ids").toString());
         assertEquals("[7]", result.get("clearIds").toString());
         assertTrue(result.get("fullScores").asBoolean());
     }
 
     @Test
-    void aCardCarriesHopsInfluenceAndTheRunsExtrasOnly() throws Exception {
-        for (String queue : List.of(ResultMessages.ASSERTIONS_QUEUE, ResultMessages.SCORECARDS_QUEUE)) {
-            JsonNode result = message(queue, true, List.of());
-            JsonNode card = result.get("scorecardsById").get("2");
-            Set<String> fields = new TreeSet<>();
-            card.fieldNames().forEachRemaining(fields::add);
+    void aPublishedCardCarriesHopsInfluenceAndTheRunsExtrasOnly() throws Exception {
+        JsonNode result = message(ResultMessages.ASSERTIONS_QUEUE, true, List.of());
+        JsonNode card = result.get("scorecardsById").get("2");
+        Set<String> fields = new TreeSet<>();
+        card.fieldNames().forEachRemaining(fields::add);
 
-            assertEquals(Set.of("hops", "influence", "trusted_followers", "trusted_reporters", "trusted_muters"), fields);
-            assertEquals(0.3, card.get("influence").asDouble());
-            assertTrue(card.get("hops").isInt());
-            assertEquals("[\"trusted_followers\",\"trusted_reporters\",\"trusted_muters\"]", result.get("extras").toString());
-        }
+        assertEquals(Set.of("hops", "influence", "trusted_followers", "trusted_reporters", "trusted_muters"), fields);
+        assertEquals(0.3, card.get("influence").asDouble());
+        assertTrue(card.get("hops").isInt());
+        assertEquals("[\"trusted_followers\",\"trusted_reporters\",\"trusted_muters\"]", result.get("extras").toString());
+        assertFalse(result.has("columns"));
     }
 
     @Test
-    void askedForColumnsTheScoresQueueGetsOneArrayPerField() throws Exception {
-        JsonNode result = new ObjectMapper().readTree(
-                ResultMessages.of(run(), OBSERVER, 0.02, List.of(), true, "graperank", 1, true)
-                        .get(ResultMessages.SCORECARDS_QUEUE)).get("result");
+    void theScoresQueueGetsOneArrayPerField() throws Exception {
+        JsonNode result = message(ResultMessages.SCORECARDS_QUEUE, true, List.of());
 
         assertFalse(result.has("scorecardsById"));
         JsonNode columns = result.get("columns");
-        assertEquals("[1,2,3,4,5]", columns.get("ids").toString());
         assertEquals("[1.0,0.3,0.1,0.0151,0.005]", columns.get("influence").toString());
         assertEquals("[0,1,2,2,3]", columns.get("hops").toString());
         assertEquals("[0,0,0,0,2]", columns.get("trusted_reporters").toString());
         assertEquals("[0,0,0,0,0]", columns.get("trusted_followers").toString());
         assertEquals("[0,0,0,0,0]", columns.get("trusted_muters").toString());
         assertEquals("[\"trusted_followers\",\"trusted_reporters\",\"trusted_muters\"]", result.get("extras").toString());
-        assertEquals("[7]", result.get("clearIds").toString());
-        assertTrue(result.get("fullScores").asBoolean());
-    }
-
-    @Test
-    void columnsOfAChangesOnlyRunHoldOnlyWhatChanged() throws Exception {
-        JsonNode result = new ObjectMapper().readTree(
-                ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false, "graperank", 1, true)
-                        .get(ResultMessages.SCORECARDS_QUEUE)).get("result");
-
-        assertEquals("[2,5]", result.get("columns").get("ids").toString());
-        assertEquals("[1,3]", result.get("columns").get("hops").toString());
-    }
-
-    @Test
-    void thePublishQueueKeepsCardsWhenColumnsAreAskedFor() throws Exception {
-        JsonNode result = new ObjectMapper().readTree(
-                ResultMessages.of(run(), OBSERVER, 0.02, List.of(), false, "graperank", 1, true)
-                        .get(ResultMessages.ASSERTIONS_QUEUE)).get("result");
-
-        assertEquals(Set.of("1", "2", "3", "4"), cards(result));
-        assertFalse(result.has("columns"));
     }
 
     @Test

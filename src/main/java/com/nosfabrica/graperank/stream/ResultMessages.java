@@ -20,8 +20,8 @@ import java.util.Set;
 import java.util.function.IntPredicate;
 
 /** Which message each result queue is sent: only the part of a run its consumer acts on. The two
- * that carry Scorecards are written row by row from the run's columns, and name the extras each
- * card carries. */
+ * that carry Scorecards are written from the run's columns and name the algorithm and its extras:
+ * `run:assertions` as a card per user, `run:scorecards` as one array per field. */
 final class ResultMessages {
 
     static final String SUMMARY_QUEUE = "run:summary";
@@ -42,23 +42,14 @@ final class ResultMessages {
         return of(run, observer, verifiedLine, compromised, fullScores, null, null);
     }
 
-    /** JSON by queue, `run:scorecards` as cards. */
+    /** JSON by queue. [algorithm], [revision]: what scored the run, named in each message. */
     static Map<String, String> of(GrapeRankResult run, String observer, double verifiedLine,
                                   Collection<Integer> compromised, boolean fullScores,
                                   String algorithm, Integer revision) throws JsonProcessingException {
-        return of(run, observer, verifiedLine, compromised, fullScores, algorithm, revision, false);
-    }
-
-    /** JSON by queue. [algorithm], [revision]: what scored the run, named in its summary.
-     * [scoreColumns]: the server asked for `run:scorecards` as one array per field. */
-    static Map<String, String> of(GrapeRankResult run, String observer, double verifiedLine,
-                                  Collection<Integer> compromised, boolean fullScores,
-                                  String algorithm, Integer revision, boolean scoreColumns)
-            throws JsonProcessingException {
         Map<String, String> messages = new LinkedHashMap<>();
         messages.put(SUMMARY_QUEUE, json(RunSummary.of(run, observer, verifiedLine, compromised, algorithm, revision)));
         messages.put(ASSERTIONS_QUEUE, assertions(run, observer, algorithm, revision));
-        messages.put(SCORECARDS_QUEUE, scorecards(run, observer, fullScores, algorithm, revision, scoreColumns));
+        messages.put(SCORECARDS_QUEUE, scorecards(run, observer, fullScores, algorithm, revision));
         return messages;
     }
 
@@ -81,10 +72,11 @@ final class ResultMessages {
         });
     }
 
-    /** `run:scorecards`: the cards to store and the stored scores to clear. [fullScores]: the
-     * server asked for every score above the persist floor, not only the changed ones. */
+    /** `run:scorecards`: the scores to store, as one array per field by User id, and the stored
+     * scores to clear. [fullScores]: the server asked for every score above the persist floor,
+     * not only the changed ones. */
     private static String scorecards(GrapeRankResult run, String observer, boolean fullScores,
-                                     String algorithm, Integer revision, boolean scoreColumns) {
+                                     String algorithm, Integer revision) {
         Scorecards scores = run.scores();
         Set<Integer> write = fullScores ? Set.of() : new HashSet<>(run.writeIds());
         return written(json -> {
@@ -95,8 +87,7 @@ final class ResultMessages {
             IntPredicate sent = fullScores
                     ? row -> scores.influence(row) > run.persistFloor()
                     : row -> write.contains(scores.id(row));
-            if (scoreColumns) columns(json, scores, sent);
-            else cards(json, scores, sent);
+            columns(json, scores, sent);
             json.writeArrayFieldStart("clearIds");
             for (int id : run.clearIds()) json.writeNumber(id);
             json.writeEndArray();
