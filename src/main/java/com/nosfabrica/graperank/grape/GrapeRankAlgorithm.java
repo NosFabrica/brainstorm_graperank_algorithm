@@ -37,7 +37,14 @@ public class GrapeRankAlgorithm {
     private final WorkerGraph graph;
     private final StoredScores scores;
 
+    private final Sweep sweep;
+
     public GrapeRankAlgorithm(WorkerGraph graph, StoredScores scores) {
+        this(graph, scores, Sweep.IN_PLACE);
+    }
+
+    public GrapeRankAlgorithm(WorkerGraph graph, StoredScores scores, Sweep sweep) {
+        this.sweep = sweep;
         this.graph = graph;
         this.scores = scores;
     }
@@ -367,9 +374,12 @@ public class GrapeRankAlgorithm {
                 + "s, " + edgeCount + " edges)");
 
         long algoStartTime = System.currentTimeMillis();
-        int rounds = graph.iterate(ratingsByUser, params);
+        int rounds = sweep.synchronous
+                ? graph.iterateSynchronous(ratingsByUser, params, sweep.pool)
+                : graph.iterate(ratingsByUser, params);
         long algoEndTime = System.currentTimeMillis();
-        System.out.println("Algorithm took " + (algoEndTime - algoStartTime) / 1000.0 + " seconds");
+        System.out.println("Algorithm took " + (algoEndTime - algoStartTime) / 1000.0 + " seconds"
+                + (sweep.synchronous ? " (synchronous, " + sweep.threads() + " threads)" : ""));
 
         // Before anything reads Influence: counts, verified, the publish diff and the write set.
         int held = graph.holdInfluence(storedInfluence, Constants.INFLUENCE_DEAD_ZONE, Constants.PERSIST_FLOOR);
@@ -400,7 +410,7 @@ public class GrapeRankAlgorithm {
                                                Collection<Integer> designated, Collection<Integer> compromised) {
         long startTime = System.currentTimeMillis();
         RememberedScores remembered = new RememberedScores(scores);
-        ScoredRun scored = new GrapeRankAlgorithm(graph, remembered).score(observer, params, designated, compromised);
+        ScoredRun scored = new GrapeRankAlgorithm(graph, remembered, sweep).score(observer, params, designated, compromised);
         return PostRun.complete(scored, remembered::held, startTime);
     }
 }

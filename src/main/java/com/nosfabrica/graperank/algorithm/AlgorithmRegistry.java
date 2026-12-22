@@ -26,7 +26,8 @@ public final class AlgorithmRegistry {
     }
 
     public static AlgorithmRegistry standard() {
-        return new AlgorithmRegistry(List.of(new GrapeRankScoreAlgorithm()), GrapeRankScoreAlgorithm.NAME);
+        return new AlgorithmRegistry(
+                List.of(new GrapeRankScoreAlgorithm(), GrapeRankScoreAlgorithm.jacobi()), GrapeRankScoreAlgorithm.NAME);
     }
 
     /** The algorithm named [name]; the default for a run that names none. */

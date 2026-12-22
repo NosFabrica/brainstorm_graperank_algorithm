@@ -9,16 +9,45 @@ import com.nosfabrica.graperank.db.Input;
 import com.nosfabrica.graperank.grape.Constants;
 import com.nosfabrica.graperank.grape.GrapeRankAlgorithm;
 import com.nosfabrica.graperank.grape.GrapeRankParams;
+import com.nosfabrica.graperank.grape.Sweep;
 
 import java.lang.reflect.RecordComponent;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-/** GrapeRank as it has always run, under the name every request already carries. */
+/** GrapeRank. `graperank` is it as it has always run, under the name every request already
+ * carries; `graperank_jacobi` is the same inputs, params and rule with synchronous rounds. */
 public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankParams> {
 
     public static final String NAME = "graperank";
+    public static final String JACOBI_NAME = "graperank_jacobi";
+
+    private final String name;
+    private final Sweep sweep;
+
+    public GrapeRankScoreAlgorithm() {
+        this(NAME, Sweep.IN_PLACE);
+    }
+
+    private GrapeRankScoreAlgorithm(String name, Sweep sweep) {
+        this.name = name;
+        this.sweep = sweep;
+    }
+
+    /** `graperank_jacobi` on every core this JVM may use. */
+    public static GrapeRankScoreAlgorithm jacobi() {
+        return jacobi(Runtime.getRuntime().availableProcessors());
+    }
+
+    public static GrapeRankScoreAlgorithm jacobi(int threads) {
+        return new GrapeRankScoreAlgorithm(JACOBI_NAME, Sweep.synchronous(threads));
+    }
+
+    /** Threads a round is spread over. */
+    public int threads() {
+        return sweep.threads();
+    }
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
@@ -26,7 +55,7 @@ public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankPa
 
     @Override
     public String name() {
-        return NAME;
+        return name;
     }
 
     @Override
@@ -65,7 +94,7 @@ public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankPa
 
     @Override
     public ScoredRun run(RunRequest request, GrapeRankParams params, RunContext context) {
-        return new GrapeRankAlgorithm(context.graph(), context.storedScores())
+        return new GrapeRankAlgorithm(context.graph(), context.storedScores(), sweep)
                 .score(request.observer(), params, request.designated(), request.compromised());
     }
 

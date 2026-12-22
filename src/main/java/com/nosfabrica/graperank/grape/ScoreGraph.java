@@ -5,6 +5,9 @@ import com.nosfabrica.graperank.rank.ScoreCard;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ForkJoinPool;
+import java.util.function.IntToLongFunction;
+import java.util.stream.IntStream;
 
 /** One GrapeRank run as primitive columns. Row `i` is the user `userIds[i]`, ascending by User
  * id; edges are CSR, grouped by ratee. The sweep updates in place, so the row order is part of
@@ -142,6 +145,70 @@ final class ScoreGraph {
             rounds++;
             System.out.println("NUMBER OF ROUNDS: " + rounds);
             if (shouldBreak) return rounds;
+        }
+    }
+
+    private static final int ROWS_PER_TASK = 2048;
+
+    /** {@link #iterate} with every user's Influence worked out from the round before, so the row
+     * order is not part of the result. A round is split into row ranges on [pool], or run on the
+     * calling thread when it is null: each user's sum is taken in the same order either way, so
+     * the scores are the same on any number of threads. Returns rounds. */
+    int iterateSynchronous(Csr ratings, GrapeRankParams params, ForkJoinPool pool) {
+        final int[] off = ratings.off;
+        final int[] src = ratings.src;
+        final byte[] kind = ratings.kind;
+        final double[] ratingConfidence = {
+                params.followConfidence(), params.followConfidenceOfObserver(),
+                params.muteConfidence(), params.reportConfidence(), params.followConfidence()};
+        final double[] rating = {
+                params.followRating(), params.followRating(), params.muteRating(), params.reportRating(),
+                Constants.DESIGNATION_RATING};
+        final double attenuation = params.attenuationFactor();
+        final double rigor = params.rigor();
+        final int n = userIds.length;
+        final int tasks = (n + ROWS_PER_TASK - 1) / ROWS_PER_TASK;
+        // Pinned rows are never written, so they keep their value in both.
+        final double[] next = Arrays.copyOf(influence, n);
+        int rounds = 0;
+
+        while (true) {
+            // Counted, not any-match: every range must be computed.
+            IntToLongFunction range = task -> {
+                long moved = 0;
+                for (int i = task * ROWS_PER_TASK, last = Math.min(n, i + ROWS_PER_TASK); i < last; i++) {
+                    if (pinned[i]) continue;
+
+                    double sumOfWeights = 0;
+                    double sumOfWxr = 0;
+                    for (int e = off[i], end = off[i + 1]; e < end; e++) {
+                        double weight = ratingConfidence[kind[e]] * influence[src[e]] * attenuation;
+                        sumOfWeights += weight;
+                        sumOfWxr += weight * rating[kind[e]];
+                    }
+
+                    double avgScore = (sumOfWeights != 0) ? sumOfWxr / sumOfWeights : 0;
+                    averageScore[i] = avgScore;
+                    input[i] = sumOfWeights;
+                    confidence[i] = GrapeRankAlgorithm.convertInputToConfidence(sumOfWeights, rigor);
+
+                    double computedInfluence = Math.max(avgScore * confidence[i], 0) * factor[i];
+                    if (Math.abs(computedInfluence - influence[i])
+                            > Constants.THRESHOLD_OF_LOOP_BREAK_GIVEN_MINIMUM_DELTA_INFLUENCE) {
+                        moved++;
+                    }
+                    next[i] = computedInfluence;
+                }
+                return moved;
+            };
+            long moved = pool == null
+                    ? IntStream.range(0, tasks).mapToLong(range).sum()
+                    : pool.submit(() -> IntStream.range(0, tasks).parallel().mapToLong(range).sum()).join();
+            System.arraycopy(next, 0, influence, 0, n);
+
+            rounds++;
+            System.out.println("NUMBER OF ROUNDS: " + rounds);
+            if (moved == 0) return rounds;
         }
     }
 

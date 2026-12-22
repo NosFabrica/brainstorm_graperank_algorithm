@@ -46,6 +46,10 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
 - **Which algorithm a request gets.** The request's `algorithm` names it; one that names none
   (an older server) gets `graperank`. Its params come from `params`, else from
   `graperank_params`. The run's summary names the algorithm and its revision.
+- **`graperank_jacobi`** is GrapeRank with synchronous rounds: every user's Influence comes from
+  the round before, so the order users are held in moves no score beyond rounding, and a round is
+  spread over every core the JVM may use (`availableProcessors`). Same inputs and params as
+  `graperank`; about twice the rounds. Registered, and no Observer is on it.
 - **Lanes are shared.** Every algorithm's requests go through the same lanes, and every worker
   runs every algorithm in the registry. A request for one this worker does not have (an older
   worker) fails with `UNKNOWN_ALGORITHM`.
