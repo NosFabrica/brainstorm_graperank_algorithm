@@ -3,7 +3,6 @@ package com.nosfabrica.graperank.grape;
 import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.Arrays;
-import java.util.Map;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.IntToLongFunction;
 import java.util.stream.IntStream;
@@ -32,8 +31,9 @@ final class ScoreGraph {
     int[] trustedReporters;
     int[] trustedMuters;
 
-    /** [users]: the run's User ids, ascending, without repeats. */
-    ScoreGraph(int observer, int[] users, Map<Integer, Double> userDistanceMap) {
+    /** [users]: the run's User ids, ascending, without repeats. [hopsByRow]: each one's follow
+     * distance, kept as it is; the Observer's own is 0 whatever it says. */
+    ScoreGraph(int observer, int[] users, double[] hopsByRow) {
         this.observer = observer;
         userIds = users;
         int n = users.length;
@@ -41,7 +41,7 @@ final class ScoreGraph {
         Arrays.fill(rowOf, -1);
         for (int i = 0; i < n; i++) rowOf[users[i]] = i;
 
-        hops = new double[n];
+        hops = hopsByRow;
         averageScore = new double[n];
         input = new double[n];
         confidence = new double[n];
@@ -56,8 +56,7 @@ final class ScoreGraph {
                 confidence[i] = 1.0;
                 influence[i] = 1.0;
                 pinned[i] = true;
-            } else {
-                hops[i] = userDistanceMap.getOrDefault(users[i], Constants.UNREACHABLE_HOPS);
+                hops[i] = 0;
             }
         }
     }
@@ -213,15 +212,14 @@ final class ScoreGraph {
 
     /** Dead zone: an Influence that moved less than `width` from its stored value takes the
      * stored value, so every cutoff, rounding and diff after this reads the same number as
-     * last run. No stored value counts as 0, so a score is stored once it reaches `width`; at
+     * last run. [stored] is aligned with the rows; no stored value is 0, so a score is stored once it reaches `width`; at
      * or below `floor` nothing is held, so it is cleared. Pinned users keep their fixed value.
      * Returns how many were held. */
-    int holdInfluence(Map<Integer, Double> stored, double width, double floor) {
+    int holdInfluence(double[] stored, double width, double floor) {
         int held = 0;
         for (int i = 0; i < userIds.length; i++) {
             if (pinned[i] || influence[i] <= floor) continue;
-            Double s = stored.get(userIds[i]);
-            double prev = s == null ? 0.0 : s;
+            double prev = stored[i];
             if (prev != influence[i] && Math.abs(influence[i] - prev) < width) {
                 influence[i] = prev;
                 held++;
