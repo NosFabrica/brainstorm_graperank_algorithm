@@ -125,6 +125,11 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
     }
 
     @Override
+    public long asOfMillis() {
+        return snapshot.builtAtMillis();
+    }
+
+    @Override
     public int parallelism() {
         return parallelism;
     }

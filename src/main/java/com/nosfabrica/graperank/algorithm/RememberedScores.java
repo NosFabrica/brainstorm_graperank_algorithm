@@ -56,4 +56,10 @@ public final class RememberedScores implements StoredScores {
         StoredScore score = all == null ? null : all.get(observee);
         return score != null ? score : lookedUp.get(observee);
     }
+
+    /** Every Observee the Observer has a stored score for, when all of them were read; none
+     * when they were not, so nothing is concluded from a partial view. */
+    public synchronized Set<Integer> storedIds() {
+        return all == null ? Set.of() : Collections.unmodifiableSet(all.keySet());
+    }
 }

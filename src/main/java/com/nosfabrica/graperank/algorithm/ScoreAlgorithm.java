@@ -40,6 +40,7 @@ public interface ScoreAlgorithm<P> {
             @Override
             public GrapeRankResult run(RunRequest request, RunContext context) {
                 long startedAt = System.currentTimeMillis();
+                long graphAsOf = context.graph().asOfMillis();
                 Declaration declaration = declaration();
                 // One read of the stored scores for the algorithm and for what follows it.
                 RememberedScores remembered = new RememberedScores(context.storedScores());
@@ -51,7 +52,7 @@ public interface ScoreAlgorithm<P> {
                 // What it declared, and nothing else, goes on from here.
                 ScoredRun declared = new ScoredRun(scored.scores().declared(declaration.extras()),
                         scored.rounds(), scored.success(), scored.error());
-                return PostRun.complete(declared, remembered::held, startedAt);
+                return PostRun.complete(declared, remembered::held, startedAt, remembered.storedIds(), graphAsOf);
             }
 
             @Override

@@ -6,8 +6,11 @@ import com.nosfabrica.graperank.grape.GrapeRankResult;
 import com.nosfabrica.graperank.rank.ScoreCard;
 
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.IntFunction;
 
 /**
@@ -22,6 +25,13 @@ public final class PostRun {
     /** [stored]: what the Observer's last run stored for a user, as this run read it, or null.
      * [startedAtMillis]: when the run began. */
     public static GrapeRankResult complete(ScoredRun scored, IntFunction<StoredScore> stored, long startedAtMillis) {
+        return complete(scored, stored, startedAtMillis, Set.of(), null);
+    }
+
+    /** [storedIds]: every Observee the Observer has a stored score for, or none when they were
+     * not all read. [graphAsOfMillis]: how fresh the run's graph was. */
+    public static GrapeRankResult complete(ScoredRun scored, IntFunction<StoredScore> stored, long startedAtMillis,
+                                           Collection<Integer> storedIds, Long graphAsOfMillis) {
         Scorecards scores = scored.scores();
 
         long diffStartTime = System.currentTimeMillis();
@@ -64,8 +74,23 @@ public final class PostRun {
         long finalTime = System.currentTimeMillis() - startedAtMillis;
         System.out.println("Entire process took " + (finalTime) / 1000.0 + " seconds");
 
+        List<Integer> unreachedIds = scored.success() ? unreachedIds(scores, storedIds) : List.of();
+        if (!unreachedIds.isEmpty()) System.out.println("TIMING stored scores no longer reached: " + unreachedIds.size());
+
         return new GrapeRankResult(scores, scored.rounds(), finalTime / 1000.0, scored.success(), changedScoreIds,
-                droppedBelowCutoffIds, writeIds, clearIds, Constants.PERSIST_FLOOR, scored.error());
+                droppedBelowCutoffIds, writeIds, clearIds, Constants.PERSIST_FLOOR, scored.error(),
+                unreachedIds, graphAsOfMillis);
+    }
+
+    /** Stored scores for users the run did not score at all. A run that reached nobody is not
+     * asked: it says nothing about who the Observer reaches. */
+    static List<Integer> unreachedIds(Scorecards scores, Collection<Integer> storedIds) {
+        if (storedIds.isEmpty()) return List.of();
+        BitSet scored = new BitSet();
+        for (int row = 0; row < scores.size(); row++) scored.set(scores.id(row));
+        List<Integer> out = new ArrayList<>();
+        for (int id : storedIds) if (!scored.get(id)) out.add(id);
+        return out;
     }
 
     /** Scorecards above the persist floor whose persisted fields differ from what is stored, or

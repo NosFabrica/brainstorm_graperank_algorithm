@@ -49,6 +49,47 @@ class PostRunTest {
         assertEquals(List.of(1, 3), result.changedScoreIds());
     }
 
+    private static GrapeRankResult completeKnowingAllStored(Map<Integer, ScoreCard> cards, boolean success,
+                                                           Map<Integer, StoredScore> stored) {
+        return PostRun.complete(new ScoredRun(cards, 3, success, null), stored::get, System.currentTimeMillis(),
+                stored.keySet(), 1_700_000_000_000L);
+    }
+
+    @Test
+    void aStoredScoreForSomeoneTheRunNoLongerScoresIsNamedAsUnreached() {
+        Map<Integer, ScoreCard> cards = new LinkedHashMap<>();
+        cards.put(1, card(0.5));
+        cards.put(2, card(0.0));    // scored, at the floor: cleared the usual way, not as unreached
+
+        GrapeRankResult result = completeKnowingAllStored(cards, true,
+                Map.of(1, stored(0.5), 2, stored(0.3), 7, stored(0.4), 9, stored(0.02)));
+
+        assertEquals(List.of(7, 9), result.unreachedIds().stream().sorted().toList());
+        assertEquals(List.of(2), result.clearIds());
+        assertEquals(1_700_000_000_000L, result.graphAsOfMillis());
+    }
+
+    @Test
+    void aRunThatReachedNobodyNamesNoOneAsUnreached() {
+        Map<Integer, ScoreCard> cards = new LinkedHashMap<>();
+        cards.put(1, card(1.0));
+
+        GrapeRankResult result = completeKnowingAllStored(cards, false, Map.of(1, stored(1.0), 7, stored(0.4)));
+
+        assertEquals(List.of(), result.unreachedIds());
+    }
+
+    @Test
+    void aRunThatDoesNotKnowEverythingStoredNamesNoOneAsUnreached() {
+        Map<Integer, ScoreCard> cards = new LinkedHashMap<>();
+        cards.put(1, card(0.5));
+
+        GrapeRankResult result = complete(cards, Map.of(1, stored(0.5), 7, stored(0.4)));
+
+        assertEquals(List.of(), result.unreachedIds());
+        assertEquals(null, result.graphAsOfMillis());
+    }
+
     @Test
     void aUserScoredForTheFirstTimeIsPublishedOnlyAtOrAboveTheCutoff() {
         Map<Integer, ScoreCard> cards = new LinkedHashMap<>();

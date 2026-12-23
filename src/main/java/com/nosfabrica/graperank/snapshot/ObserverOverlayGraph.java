@@ -146,6 +146,12 @@ public final class ObserverOverlayGraph implements WorkerGraph {
         return out;
     }
 
+    /** The snapshot's: everyone but the Observer is read from it. */
+    @Override
+    public long asOfMillis() {
+        return snapshot.asOfMillis();
+    }
+
     @Override
     public int parallelism() {
         return snapshot.parallelism();

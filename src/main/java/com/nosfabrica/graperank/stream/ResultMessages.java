@@ -102,6 +102,11 @@ final class ResultMessages {
             json.writeArrayFieldStart("clearIds");
             for (int id : run.clearIds()) json.writeNumber(id);
             json.writeEndArray();
+            // The server clears these only if this graph is no older than the Observer's last write.
+            json.writeArrayFieldStart("unreachedIds");
+            for (int id : run.unreachedIds()) json.writeNumber(id);
+            json.writeEndArray();
+            if (run.graphAsOfMillis() != null) json.writeNumberField("graphAsOf", run.graphAsOfMillis());
         });
     }
 

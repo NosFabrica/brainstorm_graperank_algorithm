@@ -55,6 +55,11 @@ final class DeclaredGraph implements WorkerGraph {
     }
 
     @Override
+    public long asOfMillis() {
+        return graph.asOfMillis();
+    }
+
+    @Override
     public int parallelism() {
         return graph.parallelism();
     }

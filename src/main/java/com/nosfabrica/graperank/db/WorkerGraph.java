@@ -22,6 +22,13 @@ public interface WorkerGraph extends AutoCloseable {
      * their zap receipts. One with none is absent. Called from up to {@link #parallelism()} threads. */
     Map<Integer, int[]> designations(int[] designators);
 
+    /** How fresh this graph is, as epoch millis: now for a live graph, the build time for a
+     * snapshot. A run on an older graph than the Observer's last write must not delete what that
+     * write stored. */
+    default long asOfMillis() {
+        return System.currentTimeMillis();
+    }
+
     /** How many batches the run may read at once. */
     int parallelism();
 

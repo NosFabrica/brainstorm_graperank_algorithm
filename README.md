@@ -57,6 +57,11 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
   extra its own declaration of the algorithm lists. `run:assertions` holds a card per user;
   `run:scorecards` holds the scores as one array per field (`columns`: `ids`, `influence`, `hops`,
   each extra), which the server writes by User id.
+- **Stored scores a run no longer reaches.** After any algorithm the worker names the stored
+  scores for users it did not score at all (`unreachedIds` on `run:scorecards`) and how fresh its
+  graph was (`graphAsOf`: now for the live graph, the build time for a snapshot). The server clears
+  them only when that is no older than the Observer's last write. A run that reached nobody, or
+  that did not read every stored score, names none.
 - **Tiers** are the same for every algorithm. The one part an algorithm declares is its flagged
   rule: how many trusted reporters flag a user at or below the verified line (`graperank`: 2;
   none declared flags nobody). The run's tier counts use it; the server declares the same rule.

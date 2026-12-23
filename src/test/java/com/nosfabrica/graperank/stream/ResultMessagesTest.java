@@ -140,6 +140,29 @@ class ResultMessagesTest {
     }
 
     @Test
+    void theScoresQueueNamesTheUnreachedAndHowFreshTheGraphWas() throws Exception {
+        GrapeRankResult base = run();
+        GrapeRankResult run = new GrapeRankResult(base.scores(), base.rounds(), base.durationSeconds(), base.success(),
+                base.changedScoreIds(), base.droppedBelowCutoffIds(), base.writeIds(), base.clearIds(),
+                base.persistFloor(), base.error(), List.of(41, 42), 1_700_000_000_000L);
+
+        JsonNode result = new ObjectMapper().readTree(
+                ResultMessages.of(run, OBSERVER, 0.02, List.of(), false).get(ResultMessages.SCORECARDS_QUEUE)).get("result");
+
+        assertEquals("[41,42]", result.get("unreachedIds").toString());
+        assertEquals(1_700_000_000_000L, result.get("graphAsOf").asLong());
+        assertEquals("[7]", result.get("clearIds").toString());
+    }
+
+    @Test
+    void aRunThatDoesNotSayHowFreshItsGraphWasNamesNoUnreached() throws Exception {
+        JsonNode result = message(ResultMessages.SCORECARDS_QUEUE, false, List.of());
+
+        assertEquals("[]", result.get("unreachedIds").toString());
+        assertFalse(result.has("graphAsOf"));
+    }
+
+    @Test
     void aFailureIsInlineAndCarriesOnlyTheError() throws Exception {
         JsonNode message = new ObjectMapper().readTree(ResultMessages.failure(5,
                 new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "not connected")));
