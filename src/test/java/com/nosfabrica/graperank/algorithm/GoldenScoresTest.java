@@ -25,7 +25,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 /**
  * Every registered algorithm scores the same fixed graphs, and what it gave is checked in under
  * its name and revision (`src/test/resources/golden/<name>@<revision>/`), with what the run would
- * publish, store and clear. A score that moves
+ * publish, store and clear. A score that moves (beyond the last digits of a decimal, which differ
+ * between CPU types)
  * without the revision going up fails here, and so does a revision with no results recorded.
  *
  * After a change that is meant to move scores: raise the algorithm's `revision()` and run the
@@ -76,7 +77,7 @@ class GoldenScoresTest {
                     + ": after raising a revision, run once with -Dgolden.write=true in the same change");
         }
         JsonNode recorded = MAPPER.readTree(file.toFile());
-        if (!recorded.equals(actual)) {
+        if (!same(recorded, actual)) {
             fail(label + " no longer scores " + input.name() + " as recorded (" + firstDifference(recorded, actual)
                     + "). If scores were meant to move, raise revision() and record them with -Dgolden.write=true");
         }
@@ -100,9 +101,31 @@ class GoldenScoresTest {
         return MAPPER.readTree(MAPPER.writeValueAsString(out));
     }
 
+    /** Equal, but for the last digits of a decimal: `Math.exp` and `Math.log` may differ by one
+     * ulp between CPU types, and the recorded files must hold on all of them. */
+    private static boolean same(JsonNode recorded, JsonNode actual) {
+        if (recorded.isFloatingPointNumber() && actual.isFloatingPointNumber()) {
+            double a = recorded.doubleValue(), b = actual.doubleValue();
+            return Math.abs(a - b) <= 1e-12 * Math.max(1.0, Math.max(Math.abs(a), Math.abs(b)));
+        }
+        if (recorded.isContainerNode() && actual.isContainerNode() && recorded.isObject() == actual.isObject()) {
+            if (recorded.size() != actual.size()) return false;
+            if (recorded.isArray()) {
+                for (int i = 0; i < recorded.size(); i++) if (!same(recorded.get(i), actual.get(i))) return false;
+                return true;
+            }
+            for (Iterator<String> it = recorded.fieldNames(); it.hasNext(); ) {
+                String field = it.next();
+                if (!actual.has(field) || !same(recorded.get(field), actual.get(field))) return false;
+            }
+            return true;
+        }
+        return recorded.equals(actual);
+    }
+
     private static String firstDifference(JsonNode recorded, JsonNode actual) {
         for (String field : List.of("success", "rounds", "changed", "write", "clear", "persistFloor")) {
-            if (!recorded.path(field).equals(actual.path(field))) {
+            if (!same(recorded.path(field), actual.path(field))) {
                 return field + ": " + recorded.path(field) + " -> " + actual.path(field);
             }
         }
@@ -113,7 +136,7 @@ class GoldenScoresTest {
             if (!after.has(pubkey)) return pubkey + " is no longer scored";
             for (Iterator<String> f = before.get(pubkey).fieldNames(); f.hasNext(); ) {
                 String field = f.next();
-                if (!before.get(pubkey).get(field).equals(after.get(pubkey).path(field))) {
+                if (!same(before.get(pubkey).get(field), after.get(pubkey).path(field))) {
                     return pubkey + " " + field + ": " + before.get(pubkey).get(field) + " -> " + after.get(pubkey).path(field);
                 }
             }
