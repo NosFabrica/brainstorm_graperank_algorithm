@@ -103,7 +103,7 @@ class PostRunTest {
                 return List.of();
             }
         };
-        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(true, true, Set.of(Input.FOLLOW_WALK), List.of(), null),
+        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(true, Set.of(Input.FOLLOW_WALK), List.of(), null),
                 // The walk tells the fixture who the Observer is; the algorithm reads no stored score.
                 (request, context) -> context.graph().walk(request.observer()),
                 request -> Map.of(request.observer(), card(influence)));

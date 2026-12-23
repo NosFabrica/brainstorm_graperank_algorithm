@@ -100,8 +100,7 @@ class AlgorithmContractTest {
 
     @ParameterizedTest
     @MethodSource("registered")
-    void aCompromisedKeyIsHeldAtZeroWhenItSaysItHonoursThem(ScoreAlgorithm<?> algorithm) {
-        assumeTrue(algorithm.declaration().honoursCompromisedKeys());
+    void aCompromisedKeyIsHeldAtZero(ScoreAlgorithm<?> algorithm) {
         SeededGraph g = graph();
         Map<String, ScoreCard> baseline = run(algorithm, g, List.of(), List.of()).scorecards();
         String key = baseline.entrySet().stream()

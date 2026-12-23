@@ -10,13 +10,13 @@ import java.util.List;
 import java.util.Set;
 
 /** About the smallest algorithm there is: everyone the Observer reaches, at an Influence that
- * falls with distance. It reads the follow walk and gives no extras. The worked example of
+ * falls with distance, compromised keys at 0. It reads the follow walk and gives no extras. The worked example of
  * `docs/adding-an-algorithm.md`, held to the contract tests. */
 public final class ByDistance implements ScoreAlgorithm<Void> {
     public String name() { return "by_distance"; }
     public int revision() { return 1; }
     public Declaration declaration() {
-        return new Declaration(false, false, Set.of(Input.FOLLOW_WALK), List.of(), null);
+        return new Declaration(false, Set.of(Input.FOLLOW_WALK), List.of(), null);
     }
     public Set<String> requiredParams() { return Set.of(); }
     public ObjectNode defaultParams() { return JsonNodeFactory.instance.objectNode(); }
@@ -35,7 +35,8 @@ public final class ByDistance implements ScoreAlgorithm<Void> {
         for (int i = 0; i < n; i++) {
             ids[i + 1] = walk.ids()[i];
             hops[i + 1] = walk.hops()[i];
-            influence[i + 1] = 1.0 / (1 + walk.hops()[i]);
+            // A compromised key is held at 0. Nobody rates anybody here, so that is all of it.
+            influence[i + 1] = request.compromised().contains(walk.ids()[i]) ? 0.0 : 1.0 / (1 + walk.hops()[i]);
         }
         return new ScoredRun(new Scorecards(ids, influence, hops), 0, n > 0, null);
     }

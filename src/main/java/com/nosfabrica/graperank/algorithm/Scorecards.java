@@ -132,6 +132,21 @@ public final class Scorecards {
         return out;
     }
 
+    /** Refuses a run that gave a compromised key any Influence. The Observer is never one: a run
+     * is its own perspective. */
+    public void requireZero(Collection<Integer> compromised, int observer) {
+        if (compromised == null || compromised.isEmpty()) return;
+        java.util.Set<Integer> held = new java.util.HashSet<>(compromised);
+        held.remove(observer);
+        held.remove(null);
+        if (held.isEmpty()) return;
+        for (int i = 0; i < ids.length; i++) {
+            if (influence[i] != 0.0 && held.contains(ids[i])) {
+                throw new IllegalStateException("The compromised key " + ids[i] + " was given Influence " + influence[i]);
+            }
+        }
+    }
+
     /** One row as the result messages carry it: hops, Influence and the extras. */
     public void writeCard(JsonGenerator json, int row) throws IOException {
         json.writeStartObject();

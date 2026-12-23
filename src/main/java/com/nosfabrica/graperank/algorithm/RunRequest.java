@@ -8,8 +8,6 @@ public record RunRequest(int observer, List<Integer> designated, List<Integer> c
 
     /** The request as an algorithm with [declaration] is handed it. */
     RunRequest keeping(Declaration declaration) {
-        return new RunRequest(observer,
-                declaration.honoursDesignations() ? designated : List.of(),
-                declaration.honoursCompromisedKeys() ? compromised : List.of());
+        return new RunRequest(observer, declaration.honoursDesignations() ? designated : List.of(), compromised);
     }
 }

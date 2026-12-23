@@ -3,6 +3,7 @@ package com.nosfabrica.graperank.algorithm;
 import com.nosfabrica.graperank.db.Input;
 import com.nosfabrica.graperank.grape.PubkeyRun;
 import com.nosfabrica.graperank.grape.SeededGraph;
+import com.nosfabrica.graperank.rank.ScoreCard;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -29,7 +30,7 @@ class DeclaredInputsTest {
     }
 
     private static ProbeAlgorithm probe(Set<Input> inputs, BiConsumer<RunRequest, RunContext> body) {
-        return new ProbeAlgorithm("probe", new Declaration(true, true, inputs, List.of(), null), body);
+        return new ProbeAlgorithm("probe", new Declaration(true, inputs, List.of(), null), body);
     }
 
     private void run(ProbeAlgorithm algorithm, List<String> designated, List<String> compromised) {
@@ -95,9 +96,9 @@ class DeclaredInputsTest {
     }
 
     @Test
-    void designatedAndCompromisedKeysReachAnAlgorithmThatHonoursThem() {
+    void designatedKeysReachAnAlgorithmThatHonoursThemAndCompromisedKeysReachEveryOne() {
         List<RunRequest> seen = new ArrayList<>();
-        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(true, true, Set.of(), List.of(), null),
+        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(true, Set.of(), List.of(), null),
                 (request, context) -> seen.add(request));
 
         run(algorithm, List.of(graph.pubkeys().get(3)), List.of(graph.pubkeys().get(4), graph.pubkeys().get(5)));
@@ -107,14 +108,30 @@ class DeclaredInputsTest {
     }
 
     @Test
-    void theyDoNotReachOneThatDoesNot() {
+    void designatedKeysDoNotReachOneThatDoesNotHonourThem() {
         List<RunRequest> seen = new ArrayList<>();
-        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(false, false, Set.of(), List.of(), null),
+        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(false, Set.of(), List.of(), null),
                 (request, context) -> seen.add(request));
 
         run(algorithm, List.of(graph.pubkeys().get(3)), List.of(graph.pubkeys().get(4), graph.pubkeys().get(5)));
 
         assertEquals(List.of(), seen.get(0).designated());
-        assertEquals(List.of(), seen.get(0).compromised());
+        assertEquals(2, seen.get(0).compromised().size());
+    }
+
+    @Test
+    void aRunThatScoresACompromisedKeyAboveZeroFails() {
+        ProbeAlgorithm algorithm = new ProbeAlgorithm("probe", new Declaration(false, Set.of(), List.of(), null),
+                (request, context) -> { },
+                request -> {
+                    ScoreCard card = new ScoreCard(null, null, 1);
+                    card.setInfluence(0.4);
+                    return Map.of(request.compromised().get(0), card);
+                });
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> run(algorithm, List.of(), List.of(graph.pubkeys().get(4))));
+
+        assertTrue(e.getMessage().contains("compromised"), e.getMessage());
     }
 }

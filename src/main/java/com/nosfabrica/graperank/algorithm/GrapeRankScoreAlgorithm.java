@@ -68,7 +68,7 @@ public final class GrapeRankScoreAlgorithm implements ScoreAlgorithm<GrapeRankPa
 
     @Override
     public Declaration declaration() {
-        return new Declaration(true, true, EnumSet.allOf(Input.class),
+        return new Declaration(true, EnumSet.allOf(Input.class),
                 List.of(Scorecards.TRUSTED_FOLLOWERS, Scorecards.TRUSTED_REPORTERS, Scorecards.TRUSTED_MUTERS),
                 FLAGGED_REPORTERS);
     }

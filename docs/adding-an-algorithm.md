@@ -40,10 +40,13 @@ Register it in `AlgorithmRegistry.standard()`. Nothing is discovered at run time
 | Field | Meaning | What the pipeline does with it |
 |---|---|---|
 | `inputs` | The `Input`s it reads: `follow-walk`, `incoming-relationships`, `designations`, `nip05-status`, `stored-scores`. | A run hands it only those; reading another fails the run. A worker that cannot provide one does not start. |
-| `honoursCompromisedKeys` | A compromised key is held at Influence 0 and nothing it rates counts. | If false, the run is not handed the compromised keys. The server still publishes each at rank 0. |
 | `honoursDesignations` | The Observer's designated keys are scored whether or not the walk reaches them. | If false, the run is not handed them. |
 | `extras` | The counts on each Scorecard beyond Influence and hops, by name. | A run lacking one fails. The result messages carry these and no others. |
 | `flaggedReporters` | How many trusted reporters flag a user at or below the verified line. | Used for the run's tier counts. Null flags nobody. |
+
+**Compromised keys are not a choice.** Every run is handed the keys the server marks compromised.
+Hold each at Influence 0 and let nothing it rates count. A run that gives one any Influence fails,
+and the server publishes each at rank 0 whatever arrived.
 
 Tiers themselves are not yours to declare: the names and bands are the same for every algorithm.
 
@@ -88,7 +91,7 @@ algorithm, and it applies whichever algorithm stored them.
 - **`AlgorithmContractTest`** runs over every registered algorithm: default params accepted, a
   run with no params or a missing required one refused, every Influence within 0..1, the same
   input giving the same scores to the last bit, exactly the declared extras returned, a
-  compromised key held at 0 and a designated key scored when the declaration says so.
+  compromised key held at 0, and a designated key scored when the declaration says so.
 - **`GoldenScoresTest`** scores three fixed graphs and compares with what is checked in under
   `src/test/resources/golden/<name>@<revision>/`. A new algorithm, or a raised revision, has none:
   record them once with `-Dgolden.write=true`, in the same change. A score that moves without the
@@ -102,8 +105,8 @@ shows the pattern (rounds, largest Influence difference, ranks changed, verified
 
 ## 7. A small algorithm
 
-Everyone the Observer reaches, at an Influence that falls with distance. It reads the follow walk
-and gives no extras. It is `src/test/java/.../algorithm/ByDistance.java`, and the contract tests
+Everyone the Observer reaches, at an Influence that falls with distance, compromised keys at 0.
+It reads the follow walk and gives no extras. It is `src/test/java/.../algorithm/ByDistance.java`, and the contract tests
 run over it.
 
 ```java
@@ -111,7 +114,7 @@ public final class ByDistance implements ScoreAlgorithm<Void> {
     public String name() { return "by_distance"; }
     public int revision() { return 1; }
     public Declaration declaration() {
-        return new Declaration(false, false, Set.of(Input.FOLLOW_WALK), List.of(), null);
+        return new Declaration(false, Set.of(Input.FOLLOW_WALK), List.of(), null);
     }
     public Set<String> requiredParams() { return Set.of(); }
     public ObjectNode defaultParams() { return JsonNodeFactory.instance.objectNode(); }
@@ -130,7 +133,8 @@ public final class ByDistance implements ScoreAlgorithm<Void> {
         for (int i = 0; i < n; i++) {
             ids[i + 1] = walk.ids()[i];
             hops[i + 1] = walk.hops()[i];
-            influence[i + 1] = 1.0 / (1 + walk.hops()[i]);
+            // A compromised key is held at 0. Nobody rates anybody here, so that is all of it.
+            influence[i + 1] = request.compromised().contains(walk.ids()[i]) ? 0.0 : 1.0 / (1 + walk.hops()[i]);
         }
         return new ScoredRun(new Scorecards(ids, influence, hops), 0, n > 0, null);
     }

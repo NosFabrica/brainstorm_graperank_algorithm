@@ -78,7 +78,9 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
   the Observer's stored scores (`PostRun`): an algorithm only scores. Those stored scores are
   read once per run and kept (`RememberedScores`), for the algorithm and for that step.
 - **Designated and compromised keys** come with the request. An algorithm that declares it does
-  not honour them is not handed them.
+  not honour designations is not handed the designated keys. Compromised keys are not a choice:
+  every algorithm is handed them and must hold each at Influence 0; a run that scores one above
+  0 fails.
 - **Tests every algorithm passes:** `AlgorithmContractTest`, and `GoldenScoresTest`, which keeps
   each algorithm's scores on three fixed graphs under `src/test/resources/golden/<name>@<revision>/`.
   After a change meant to move scores, raise `revision()` and run the tests once with
