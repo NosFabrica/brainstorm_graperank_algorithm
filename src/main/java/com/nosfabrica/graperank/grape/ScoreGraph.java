@@ -1,10 +1,11 @@
 package com.nosfabrica.graperank.grape;
 
-import com.nosfabrica.graperank.rank.ScoreCard;
+import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.concurrent.ForkJoinPool;
+import java.util.function.IntToLongFunction;
+import java.util.stream.IntStream;
 
 /** One GrapeRank run as primitive columns. Row `i` is the user `userIds[i]`, ascending by User
  * id; edges are CSR, grouped by ratee. The sweep updates in place, so the row order is part of
@@ -26,12 +27,13 @@ final class ScoreGraph {
      * nearly everyone. */
     final double[] factor;
 
-    double[] trustedFollowers;
-    double[] trustedReporters;
-    double[] trustedMuters;
+    int[] trustedFollowers;
+    int[] trustedReporters;
+    int[] trustedMuters;
 
-    /** [users]: the run's User ids, ascending, without repeats. */
-    ScoreGraph(int observer, int[] users, Map<Integer, Double> userDistanceMap) {
+    /** [users]: the run's User ids, ascending, without repeats. [hopsByRow]: each one's follow
+     * distance, kept as it is; the Observer's own is 0 whatever it says. */
+    ScoreGraph(int observer, int[] users, double[] hopsByRow) {
         this.observer = observer;
         userIds = users;
         int n = users.length;
@@ -39,7 +41,7 @@ final class ScoreGraph {
         Arrays.fill(rowOf, -1);
         for (int i = 0; i < n; i++) rowOf[users[i]] = i;
 
-        hops = new double[n];
+        hops = hopsByRow;
         averageScore = new double[n];
         input = new double[n];
         confidence = new double[n];
@@ -54,8 +56,7 @@ final class ScoreGraph {
                 confidence[i] = 1.0;
                 influence[i] = 1.0;
                 pinned[i] = true;
-            } else {
-                hops[i] = userDistanceMap.getOrDefault(users[i], Constants.UNREACHABLE_HOPS);
+                hops[i] = 0;
             }
         }
     }
@@ -145,17 +146,80 @@ final class ScoreGraph {
         }
     }
 
+    private static final int ROWS_PER_TASK = 2048;
+
+    /** {@link #iterate} with every user's Influence worked out from the round before, so the row
+     * order is not part of the result. A round is split into row ranges on [pool], or run on the
+     * calling thread when it is null: each user's sum is taken in the same order either way, so
+     * the scores are the same on any number of threads. Returns rounds. */
+    int iterateSynchronous(Csr ratings, GrapeRankParams params, ForkJoinPool pool) {
+        final int[] off = ratings.off;
+        final int[] src = ratings.src;
+        final byte[] kind = ratings.kind;
+        final double[] ratingConfidence = {
+                params.followConfidence(), params.followConfidenceOfObserver(),
+                params.muteConfidence(), params.reportConfidence(), params.followConfidence()};
+        final double[] rating = {
+                params.followRating(), params.followRating(), params.muteRating(), params.reportRating(),
+                Constants.DESIGNATION_RATING};
+        final double attenuation = params.attenuationFactor();
+        final double rigor = params.rigor();
+        final int n = userIds.length;
+        final int tasks = (n + ROWS_PER_TASK - 1) / ROWS_PER_TASK;
+        // Pinned rows are never written, so they keep their value in both.
+        final double[] next = Arrays.copyOf(influence, n);
+        int rounds = 0;
+
+        while (true) {
+            // Counted, not any-match: every range must be computed.
+            IntToLongFunction range = task -> {
+                long moved = 0;
+                for (int i = task * ROWS_PER_TASK, last = Math.min(n, i + ROWS_PER_TASK); i < last; i++) {
+                    if (pinned[i]) continue;
+
+                    double sumOfWeights = 0;
+                    double sumOfWxr = 0;
+                    for (int e = off[i], end = off[i + 1]; e < end; e++) {
+                        double weight = ratingConfidence[kind[e]] * influence[src[e]] * attenuation;
+                        sumOfWeights += weight;
+                        sumOfWxr += weight * rating[kind[e]];
+                    }
+
+                    double avgScore = (sumOfWeights != 0) ? sumOfWxr / sumOfWeights : 0;
+                    averageScore[i] = avgScore;
+                    input[i] = sumOfWeights;
+                    confidence[i] = GrapeRankAlgorithm.convertInputToConfidence(sumOfWeights, rigor);
+
+                    double computedInfluence = Math.max(avgScore * confidence[i], 0) * factor[i];
+                    if (Math.abs(computedInfluence - influence[i])
+                            > Constants.THRESHOLD_OF_LOOP_BREAK_GIVEN_MINIMUM_DELTA_INFLUENCE) {
+                        moved++;
+                    }
+                    next[i] = computedInfluence;
+                }
+                return moved;
+            };
+            long moved = pool == null
+                    ? IntStream.range(0, tasks).mapToLong(range).sum()
+                    : pool.submit(() -> IntStream.range(0, tasks).parallel().mapToLong(range).sum()).join();
+            System.arraycopy(next, 0, influence, 0, n);
+
+            rounds++;
+            System.out.println("NUMBER OF ROUNDS: " + rounds);
+            if (moved == 0) return rounds;
+        }
+    }
+
     /** Dead zone: an Influence that moved less than `width` from its stored value takes the
      * stored value, so every cutoff, rounding and diff after this reads the same number as
-     * last run. No stored value counts as 0, so a score is stored once it reaches `width`; at
+     * last run. [stored] is aligned with the rows; no stored value is 0, so a score is stored once it reaches `width`; at
      * or below `floor` nothing is held, so it is cleared. Pinned users keep their fixed value.
      * Returns how many were held. */
-    int holdInfluence(Map<Integer, Double> stored, double width, double floor) {
+    int holdInfluence(double[] stored, double width, double floor) {
         int held = 0;
         for (int i = 0; i < userIds.length; i++) {
             if (pinned[i] || influence[i] <= floor) continue;
-            Double s = stored.get(userIds[i]);
-            double prev = s == null ? 0.0 : s;
+            double prev = stored[i];
             if (prev != influence[i] && Math.abs(influence[i] - prev) < width) {
                 influence[i] = prev;
                 held++;
@@ -173,11 +237,11 @@ final class ScoreGraph {
                 params.verifiedMutersInfluenceCutoff(), params.verifiedReportersInfluenceCutoff(),
                 Double.POSITIVE_INFINITY};
         int n = userIds.length;
-        trustedFollowers = new double[n];
-        trustedMuters = new double[n];
-        trustedReporters = new double[n];
+        trustedFollowers = new int[n];
+        trustedMuters = new int[n];
+        trustedReporters = new int[n];
         for (int i = 0; i < n; i++) {
-            long followers = 0, muters = 0, reporters = 0;
+            int followers = 0, muters = 0, reporters = 0;
             for (int e = ratings.off[i]; e < ratings.off[i + 1]; e++) {
                 byte k = ratings.kind[e];
                 if (influence[ratings.src[e]] > cutoff[k]) {
@@ -195,23 +259,21 @@ final class ScoreGraph {
         }
     }
 
-    /** Scorecards by User id, ascending. They name no one: the result carries the Observer once. */
-    Map<Integer, ScoreCard> toScorecards(double verifiedCutoff) {
-        Map<Integer, ScoreCard> result = new LinkedHashMap<>(userIds.length * 4 / 3 + 1);
-        for (int i = 0; i < userIds.length; i++) {
-            ScoreCard card = new ScoreCard(null, null, hops[i]);
-            card.setContext(null);
-            card.setAverageScore(averageScore[i]);
-            card.setInput(input[i]);
-            card.setConfidence(confidence[i]);
-            card.setInfluence(influence[i]);
-            card.setVerified(influence[i] > verifiedCutoff);
-            card.setTrustedFollowers(trustedFollowers[i]);
-            card.setTrustedReporters(trustedReporters[i]);
-            card.setTrustedMuters(trustedMuters[i]);
-            result.put(userIds[i], card);
+    /** The run's Scorecards, rows ascending by User id. Influence and GrapeRank's working values
+     * are this graph's own arrays, not copies. */
+    Scorecards toScores(double verifiedCutoff) {
+        int n = userIds.length;
+        int[] wholeHops = new int[n];
+        boolean[] verified = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            wholeHops[i] = (int) hops[i];
+            verified[i] = influence[i] > verifiedCutoff;
         }
-        return result;
+        return new Scorecards(userIds, influence, wholeHops)
+                .withExtra(Scorecards.TRUSTED_FOLLOWERS, trustedFollowers)
+                .withExtra(Scorecards.TRUSTED_REPORTERS, trustedReporters)
+                .withExtra(Scorecards.TRUSTED_MUTERS, trustedMuters)
+                .withDetail(averageScore, input, confidence, verified);
     }
 
     /** Edge kinds: index into the per-run confidence / rating / cutoff tables. */

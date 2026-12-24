@@ -2,16 +2,22 @@ package com.nosfabrica.graperank.snapshot;
 
 import com.nosfabrica.graperank.db.Edges;
 import com.nosfabrica.graperank.db.IncomingRelationships;
+import com.nosfabrica.graperank.db.Input;
 import com.nosfabrica.graperank.db.Walk;
 import com.nosfabrica.graperank.db.WorkerGraph;
 
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /** The graph read from one mapped snapshot, kept for the whole run. Users without a User id are
  * not in a snapshot, so a path through one is not walked. */
 public final class SnapshotWorkerGraph implements WorkerGraph {
+
+    /** The inputs this graph provides. */
+    public static final Set<Input> INPUTS = Set.of(
+            Input.FOLLOW_WALK, Input.INCOMING_RELATIONSHIPS, Input.DESIGNATIONS, Input.NIP05_STATUS);
 
     private final GraphSnapshot snapshot;
     private final int parallelism;
@@ -116,6 +122,11 @@ public final class SnapshotWorkerGraph implements WorkerGraph {
             out.put(designator, Arrays.stream(both).sorted().distinct().toArray());
         }
         return out;
+    }
+
+    @Override
+    public long asOfMillis() {
+        return snapshot.builtAtMillis();
     }
 
     @Override

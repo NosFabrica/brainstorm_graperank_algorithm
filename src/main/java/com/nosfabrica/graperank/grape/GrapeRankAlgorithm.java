@@ -1,14 +1,16 @@
 package com.nosfabrica.graperank.grape;
 
+import com.nosfabrica.graperank.algorithm.PostRun;
+import com.nosfabrica.graperank.algorithm.RememberedScores;
+import com.nosfabrica.graperank.algorithm.ScoredRun;
 import com.nosfabrica.graperank.db.Edges;
 import com.nosfabrica.graperank.db.IncomingRelationships;
-import com.nosfabrica.graperank.db.ReachableUser;
 import com.nosfabrica.graperank.db.StoredScore;
 import com.nosfabrica.graperank.db.StoredScores;
 import com.nosfabrica.graperank.db.Walk;
 import com.nosfabrica.graperank.db.WorkerGraph;
 import com.nosfabrica.graperank.exceptions.ErrorCode;
-import com.nosfabrica.graperank.rank.ScoreCard;
+import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,49 +36,65 @@ public class GrapeRankAlgorithm {
     private final WorkerGraph graph;
     private final StoredScores scores;
 
+    private final Sweep sweep;
+
     public GrapeRankAlgorithm(WorkerGraph graph, StoredScores scores) {
+        this(graph, scores, Sweep.IN_PLACE);
+    }
+
+    public GrapeRankAlgorithm(WorkerGraph graph, StoredScores scores, Sweep sweep) {
+        this.sweep = sweep;
         this.graph = graph;
         this.scores = scores;
     }
 
-    private static ReachableUser reachableUser(int hops, StoredScore score, String nip05Status) {
-        if (score == null) return new ReachableUser(hops, null, null, null, nip05Status);
-        return new ReachableUser(hops, score.influence(), score.hops(), score.trustedFollowers(), nip05Status);
-    }
+    /** Everyone the Observer reaches by follows, plus the Observer, ascending by User id with
+     * each one's follow distance beside it; nobody when the walk reached nobody. */
+    private record Reached(int[] ids, int[] hops) {
 
-    /** Everyone the Observer reaches by follows, plus the Observer, with what the last run stored
-     * and any penalised NIP-05 status; empty when the Observer reaches nobody. */
-    private Map<Integer, ReachableUser> reachable(int observer) {
-        Map<Integer, ReachableUser> result = new HashMap<>();
-        Walk walk = graph.walk(observer);
-        if (walk.withoutId() > 0) System.out.println("Follow walk: " + walk.withoutId() + " reached nodes without a user_id left out");
-        if (walk.ids().length == 0) return result;
-        int[] users = Arrays.copyOf(walk.ids(), walk.ids().length + 1);
-        users[walk.ids().length] = observer;
-        Map<Integer, String> penalised = graph.penalisedNip05Of(users);
-        Map<Integer, StoredScore> stored = scores.scoresOf(observer);
-        result.put(observer, reachableUser(0, stored.get(observer), penalised.get(observer)));
-        for (int i = 0; i < walk.ids().length; i++) {
-            int id = walk.ids()[i];
-            result.put(id, reachableUser(walk.hops()[i], stored.get(id), penalised.get(id)));
-        }
-        return result;
-    }
-
-    /** For [ids] the walk did not reach: what the last run stored and a penalised NIP-05 status,
-     * at hops `UNREACHABLE_HOPS`. Users with neither are absent. */
-    private Map<Integer, ReachableUser> unreached(int observer, List<Integer> ids) {
-        Map<Integer, ReachableUser> result = new HashMap<>();
-        if (ids.isEmpty()) return result;
-        Map<Integer, StoredScore> stored = scores.scoresFor(observer, ids);
-        Map<Integer, String> penalised = graph.penalisedNip05Of(ids.stream().mapToInt(Integer::intValue).toArray());
-        int unreachable = (int) Constants.UNREACHABLE_HOPS;
-        for (Integer id : ids) {
-            if (stored.containsKey(id) || penalised.containsKey(id)) {
-                result.put(id, reachableUser(unreachable, stored.get(id), penalised.get(id)));
+        static Reached of(int observer, Walk walk) {
+            int n = walk.ids().length;
+            if (n == 0) return new Reached(new int[0], new int[0]);
+            // Sorted by id; where an id comes twice the later one stands, the Observer first of all.
+            long[] packed = new long[n + 1];
+            packed[0] = (long) observer << 32;
+            for (int i = 0; i < n; i++) packed[i + 1] = ((long) walk.ids()[i] << 32) | (i + 1);
+            Arrays.sort(packed);
+            int[] ids = new int[n + 1];
+            int[] hops = new int[n + 1];
+            int size = 0;
+            for (int k = 0; k <= n; k++) {
+                int id = (int) (packed[k] >>> 32);
+                int from = (int) packed[k];
+                if (size > 0 && ids[size - 1] == id) size--;
+                ids[size] = id;
+                hops[size++] = from == 0 ? 0 : walk.hops()[from - 1];
             }
+            return size == n + 1 ? new Reached(ids, hops) : new Reached(Arrays.copyOf(ids, size), Arrays.copyOf(hops, size));
         }
-        return result;
+
+        int size() {
+            return ids.length;
+        }
+
+        /** Where [id] is, or negative. */
+        int indexOf(int id) {
+            return Arrays.binarySearch(ids, id);
+        }
+    }
+
+    /** [reached] and [extra] as one ascending list without repeats. */
+    private static int[] merged(int[] reached, TreeSet<Integer> extra) {
+        int[] out = new int[reached.length + extra.size()];
+        int size = 0;
+        int i = 0;
+        for (int next : extra) {
+            while (i < reached.length && reached[i] < next) out[size++] = reached[i++];
+            if (i < reached.length && reached[i] == next) i++;
+            out[size++] = next;
+        }
+        while (i < reached.length) out[size++] = reached[i++];
+        return size == out.length ? out : Arrays.copyOf(out, size);
     }
 
     public static double convertInputToConfidence(double input, double rigor) {
@@ -139,26 +157,16 @@ public class GrapeRankAlgorithm {
         return designations;
     }
 
-    /** The follow walk's users plus what is stored for the relevant users it did not reach
-     * (keys reached only by designation), so every diff sees their stored scores. */
-    private Map<Integer, ReachableUser> withUnreached(int observer, Map<Integer, ReachableUser> reachable, int[] relevantUsers) {
-        List<Integer> unreached = new ArrayList<>();
-        for (int id : relevantUsers) if (!reachable.containsKey(id)) unreached.add(id);
-        Map<Integer, ReachableUser> stored = new HashMap<>(reachable);
-        for (int from = 0; from < unreached.size(); from += BATCH_SIZE) {
-            stored.putAll(unreached(observer, unreached.subList(from, Math.min(from + BATCH_SIZE, unreached.size()))));
-        }
-        return stored;
-    }
-
-    /** Each relevant user's NIP-05 penalty (ADR 0006), from the follow walk for users it reached
-     * and the unreached lookup for the rest. Returns how many apply. */
-    private static int applyNip05Penalties(ScoreGraph graph, Map<Integer, ReachableUser> stored) {
+    /** Each relevant user's NIP-05 penalty (ADR 0006), from the status read for the users the
+     * walk reached and the one looked up for the rest. Returns how many apply. */
+    private static int applyNip05Penalties(ScoreGraph graph, Map<Integer, String> reached, Map<Integer, String> unreached) {
+        if (reached.isEmpty() && unreached.isEmpty()) return 0;
         int applied = 0;
         for (int i = 0; i < graph.size(); i++) {
-            ReachableUser user = stored.get(graph.userIds[i]);
-            if (user == null || user.nip05Status() == null) continue;
-            double f = Constants.nip05Factor(user.nip05Status());
+            String status = reached.get(graph.userIds[i]);
+            if (status == null) status = unreached.get(graph.userIds[i]);
+            if (status == null) continue;
+            double f = Constants.nip05Factor(status);
             if (f != 1.0 && !graph.pinned[i]) {
                 graph.penalize(i, f);
                 applied++;
@@ -252,66 +260,92 @@ public class GrapeRankAlgorithm {
      * `compromised`: keys brainstorm_server marks compromised. Each is held at Influence 0 (see
      * {@link ScoreGraph#compromise}), so nothing it rates counts, even when the Observer designated
      * it. The Observer itself is never zeroed: a run is its own perspective. */
-    public GrapeRankResult graperankAllSteps(int observer, GrapeRankParams params,
-                                               Collection<Integer> designated, Collection<Integer> compromised) {
-        long startTime = System.currentTimeMillis();
+    public ScoredRun score(int observer, GrapeRankParams params,
+                           Collection<Integer> designated, Collection<Integer> compromised) {
 
         long reachStartTime = System.currentTimeMillis();
-        Map<Integer, ReachableUser> reachable = reachable(observer);
-        Map<Integer, Double> storedInfluence = new HashMap<>();
-        Map<Integer, Double> userDistanceMap = new HashMap<>();
-        for (Map.Entry<Integer, ReachableUser> entry : reachable.entrySet()) {
-            storedInfluence.put(entry.getKey(), entry.getValue().storedInfluence());
-            if (entry.getValue().hops() <= Constants.MAX_HOPS) {
-                userDistanceMap.put(entry.getKey(), (double) entry.getValue().hops());
-            }
+        Walk walk = graph.walk(observer);
+        if (walk.withoutId() > 0) System.out.println("Follow walk: " + walk.withoutId() + " reached nodes without a user_id left out");
+        Reached reached = Reached.of(observer, walk);
+        Map<Integer, String> penalised = Map.of();
+        Map<Integer, StoredScore> storedScores = Map.of();
+        int withinMaxHops = 0;
+        if (reached.size() > 0) {
+            penalised = graph.penalisedNip05Of(reached.ids());
+            storedScores = scores.scoresOf(observer);
+            for (int hops : reached.hops()) if (hops <= Constants.MAX_HOPS) withinMaxHops++;
         }
-        int[] designators = reachable.keySet().stream().mapToInt(Integer::intValue).sorted().toArray();
+        int[] designators = reached.ids();
         System.out.println("TIMING reachable-users fetch (graph=" + graph.type() + ") took "
                 + (System.currentTimeMillis() - reachStartTime) / 1000.0
                 + " seconds (" + designators.length + " reachable users, "
-                + userDistanceMap.size() + " within " + Constants.MAX_HOPS + " hops)");
+                + withinMaxHops + " within " + Constants.MAX_HOPS + " hops)");
 
         long designationStartTime = System.currentTimeMillis();
         int parallelism = graph.parallelism();
         // The Observer's own are read even when the follow walk returned nothing (no follows yet):
         // a zap signer is known only from the graph.
         int[] designationsToRead = designators;
-        if (!reachable.containsKey(observer)) {
-            designationsToRead = Arrays.copyOf(designators, designators.length + 1);
-            designationsToRead[designators.length] = observer;
-        }
+        if (reached.size() == 0) designationsToRead = new int[] {observer};
         Map<Integer, int[]> designations = fetchDesignations(designationsToRead, parallelism);
         Set<Integer> designatedUsers = designatedUsersOf(observer, designated);
         designatedUsers.addAll(designatedUsersOf(observer, boxed(designations.get(observer))));
 
-        TreeSet<Integer> relevant = new TreeSet<>(reachable.keySet());
+        TreeSet<Integer> beyondTheWalk = new TreeSet<>(designatedUsers);
         for (int designator : designators) {
             int[] keys = designations.get(designator);
-            if (keys != null) for (int key : keys) relevant.add(key);
+            if (keys != null) for (int key : keys) beyondTheWalk.add(key);
         }
-        relevant.addAll(designatedUsers);
-        int[] relevantUsers = relevant.stream().mapToInt(Integer::intValue).toArray();
+        int[] relevantUsers = merged(reached.ids(), beyondTheWalk);
         System.out.println("TIMING designations fetch took "
                 + (System.currentTimeMillis() - designationStartTime) / 1000.0
                 + " seconds (" + designations.size() + " designators, "
                 + relevantUsers.length + " relevant users)");
 
         long initStartTime = System.currentTimeMillis();
-        Map<Integer, ReachableUser> stored = withUnreached(observer, reachable, relevantUsers);
-        for (Map.Entry<Integer, ReachableUser> entry : stored.entrySet()) {
-            if (!reachable.containsKey(entry.getKey())) storedInfluence.put(entry.getKey(), entry.getValue().storedInfluence());
+        int n = relevantUsers.length;
+        // Aligned with the run's rows: hops, and the Influence the last run stored (0 for none).
+        double[] hopsByRow = new double[n];
+        double[] storedInfluence = new double[n];
+        List<Integer> unreached = new ArrayList<>();
+        for (int row = 0; row < n; row++) {
+            int id = relevantUsers[row];
+            int at = reached.indexOf(id);
+            if (at < 0) {
+                hopsByRow[row] = Constants.UNREACHABLE_HOPS;
+                unreached.add(id);
+                continue;
+            }
+            int hops = reached.hops()[at];
+            hopsByRow[row] = hops <= Constants.MAX_HOPS ? hops : Constants.UNREACHABLE_HOPS;
+            StoredScore score = storedScores.get(id);
+            if (score != null && score.influence() != null) storedInfluence[row] = score.influence();
         }
-        ScoreGraph graph = new ScoreGraph(observer, relevantUsers, userDistanceMap);
+        // Keys reached only by designation: what is stored for them, and their status, looked up.
+        Map<Integer, String> penalisedUnreached = new HashMap<>();
+        int unreachedKnown = 0;
+        for (int from = 0; from < unreached.size(); from += BATCH_SIZE) {
+            List<Integer> batch = unreached.subList(from, Math.min(from + BATCH_SIZE, unreached.size()));
+            Map<Integer, StoredScore> stored = scores.scoresFor(observer, batch);
+            Map<Integer, String> statuses = this.graph.penalisedNip05Of(batch.stream().mapToInt(Integer::intValue).toArray());
+            penalisedUnreached.putAll(statuses);
+            for (Integer id : batch) {
+                StoredScore score = stored.get(id);
+                if (score != null || statuses.containsKey(id)) unreachedKnown++;
+                if (score != null && score.influence() != null) {
+                    storedInfluence[Arrays.binarySearch(relevantUsers, id)] = score.influence();
+                }
+            }
+        }
+        ScoreGraph graph = new ScoreGraph(observer, relevantUsers, hopsByRow);
         for (int id : designatedUsers) graph.pin(graph.row(id));
-        int penalised = applyNip05Penalties(graph, stored);
+        int penalties = applyNip05Penalties(graph, penalised, penalisedUnreached);
         int compromisedCount = applyCompromised(graph, compromised);
-        int n = graph.size();
         System.out.println("TIMING scorecard init took "
                 + (System.currentTimeMillis() - initStartTime) / 1000.0 + " seconds ("
-                + (relevantUsers.length - reachable.size()) + " unreached, "
-                + (stored.size() - reachable.size()) + " of them stored, "
-                + penalised + " NIP-05 penalties, " + compromisedCount + " compromised)");
+                + unreached.size() + " unreached, "
+                + unreachedKnown + " of them stored, "
+                + penalties + " NIP-05 penalties, " + compromisedCount + " compromised)");
 
         ScoreGraph.EdgeList ratings = new ScoreGraph.EdgeList();
 
@@ -365,9 +399,12 @@ public class GrapeRankAlgorithm {
                 + "s, " + edgeCount + " edges)");
 
         long algoStartTime = System.currentTimeMillis();
-        int rounds = graph.iterate(ratingsByUser, params);
+        int rounds = sweep.synchronous
+                ? graph.iterateSynchronous(ratingsByUser, params, sweep.pool)
+                : graph.iterate(ratingsByUser, params);
         long algoEndTime = System.currentTimeMillis();
-        System.out.println("Algorithm took " + (algoEndTime - algoStartTime) / 1000.0 + " seconds");
+        System.out.println("Algorithm took " + (algoEndTime - algoStartTime) / 1000.0 + " seconds"
+                + (sweep.synchronous ? " (synchronous, " + sweep.threads() + " threads)" : ""));
 
         // Before anything reads Influence: counts, verified, the publish diff and the write set.
         int held = graph.holdInfluence(storedInfluence, Constants.INFLUENCE_DEAD_ZONE, Constants.PERSIST_FLOOR);
@@ -380,92 +417,25 @@ public class GrapeRankAlgorithm {
         System.out.println("TIMING trusted follower/reporter counts took "
                 + (System.currentTimeMillis() - trustedStartTime) / 1000.0 + " seconds");
 
-        long diffStartTime = System.currentTimeMillis();
-        List<Integer> changedScoreIds = new ArrayList<>();
-        List<Integer> droppedBelowCutoffIds = new ArrayList<>();
-        double cutoff = Constants.PUBLISH_CUTOFF;
-
-        for (int i = 0; i < n; i++) {
-            int id = graph.userIds[i];
-            double newScore = graph.influence[i];
-            double newRounded = Math.round(newScore * 100.0) / 100.0;
-
-            Double prev = storedInfluence.get(id);
-            boolean hasPrev = prev != null;
-            double prevRounded = hasPrev ? Math.round(prev * 100.0) / 100.0 : 0.0;
-
-            // Compare on the 2-decimal rounded value, matching the publish/index
-            // gates (`round(influence, 2) >= cutoff` on both the relay and Vespa
-            // sides). Using the raw score here would miss a new score like 0.0195
-            // that rounds to 0.02 (published, but not flagged as changed).
-            if (hasPrev && prevRounded >= cutoff && newRounded < cutoff) {
-                droppedBelowCutoffIds.add(id);
-            } else if (hasPrev) {
-                if (Double.compare(newRounded, prevRounded) != 0) {
-                    changedScoreIds.add(id);
-                }
-            } else if (newRounded >= cutoff) {
-                changedScoreIds.add(id);
-            }
-        }
-
-        System.out.println("TIMING changed/dropped diff took "
-                + (System.currentTimeMillis() - diffStartTime) / 1000.0 + " seconds");
-
-        Map<Integer, ScoreCard> scorecards = graph.toScorecards(params.verifiedFollowersInfluenceCutoff());
-        List<Integer> writeIds = writeIds(scorecards, stored, Constants.PERSIST_FLOOR);
-        List<Integer> clearIds = clearIds(scorecards, stored, Constants.PERSIST_FLOOR);
-        System.out.println("TIMING scorecard write set: " + writeIds.size() + " of " + scorecards.size()
-                + ", clear set: " + clearIds.size());
-
-        long finalTime = System.currentTimeMillis() - startTime;
-        System.out.println("Entire process took " + (finalTime) / 1000.0 + " seconds");
+        Scorecards scorecards = graph.toScores(params.verifiedFollowersInfluenceCutoff());
 
         // Graph users only: designated keys are added regardless of the graph, so an
         // Observer with no follows but a kind-10040 is still "not connected".
-        boolean success = reachable.size() > 1;
+        boolean success = reached.size() > 1;
         GrapeRankError error = success
                 ? null
                 : new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS, "Observer is not connected to any other users in the graph");
 
-        return new GrapeRankResult(scorecards, rounds, finalTime / 1000.0, success, changedScoreIds,
-                droppedBelowCutoffIds, writeIds, clearIds, Constants.PERSIST_FLOOR, error);
+        return new ScoredRun(scorecards, rounds, success, error);
     }
 
-    /** Scorecards above the persist floor whose persisted fields differ from what is stored, or
-     * that have none stored. Influence is compared exactly: the dead zone already returned the
-     * stored value for noise, and the stored value must follow every move past it, or the next
-     * run's dead zone would measure from a stale value and flip the cutoffs back. */
-    static List<Integer> writeIds(Map<Integer, ScoreCard> scorecards, Map<Integer, ReachableUser> stored,
-                                       double floor) {
-        List<Integer> out = new ArrayList<>();
-        for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
-            ScoreCard card = entry.getValue();
-            if (card.getInfluence() <= floor) continue;
-            ReachableUser prev = stored.get(entry.getKey());
-            if (prev == null
-                    || prev.storedInfluence() == null
-                    || Double.compare(prev.storedInfluence(), card.getInfluence()) != 0
-                    || !Long.valueOf(card.getHops()).equals(prev.storedHops())
-                    || !Long.valueOf(card.getTrustedFollowers()).equals(prev.storedTrustedFollowers())) {
-                out.add(entry.getKey());
-            }
-        }
-        return out;
-    }
-
-    /** Scorecards at or below the persist floor that still have any score stored. */
-    static List<Integer> clearIds(Map<Integer, ScoreCard> scorecards, Map<Integer, ReachableUser> stored,
-                                       double floor) {
-        List<Integer> out = new ArrayList<>();
-        for (Map.Entry<Integer, ScoreCard> entry : scorecards.entrySet()) {
-            if (entry.getValue().getInfluence() > floor) continue;
-            ReachableUser prev = stored.get(entry.getKey());
-            if (prev != null && (prev.storedInfluence() != null || prev.storedHops() != null
-                    || prev.storedTrustedFollowers() != null)) {
-                out.add(entry.getKey());
-            }
-        }
-        return out;
+    /** {@link #score} and what the pipeline works out after it ({@link PostRun}), for a caller
+     * that runs GrapeRank on its own. */
+    public GrapeRankResult graperankAllSteps(int observer, GrapeRankParams params,
+                                               Collection<Integer> designated, Collection<Integer> compromised) {
+        long startTime = System.currentTimeMillis();
+        RememberedScores remembered = new RememberedScores(scores);
+        ScoredRun scored = new GrapeRankAlgorithm(graph, remembered, sweep).score(observer, params, designated, compromised);
+        return PostRun.complete(scored, remembered::held, startTime, remembered.storedIds(), graph.asOfMillis());
     }
 }

@@ -89,6 +89,52 @@ class LocalRunComparison {
         }
     }
 
+    /** COMPARE_JACOBI=1: the same Observer through `graperank` and `graperank_jacobi` (one thread,
+     * then every core). Read-only; the loop time of each is in its "Algorithm took" line. */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "COMPARE_JACOBI", matches = "1")
+    void jacobiBesideGraperank() {
+        String observer = System.getenv("COMPARE_OBSERVER");
+        PostgresHelper postgres = new PostgresHelper(System.getenv("COMPARE_PG_HOST"), "5432", "scorecard", "postgres",
+                System.getenv("COMPARE_PG_PASSWORD"));
+        int cores = Runtime.getRuntime().availableProcessors();
+        try (Neo4jHelper graph = new Neo4jHelper(System.getenv("COMPARE_NEO4J"), "neo4j", System.getenv("COMPARE_NEO4J_PASSWORD"))) {
+            int observerId = postgres.idsOf(List.of(observer)).get(observer);
+            Neo4jWorkerGraph neo4j = new Neo4jWorkerGraph(graph, 8);
+            for (int pass = 1; pass <= 2; pass++) {
+                System.out.println("COMPARE running graperank");
+                GrapeRankResult inPlace = new GrapeRankAlgorithm(neo4j, postgres)
+                        .graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
+                System.out.println("COMPARE running graperank_jacobi on 1 thread");
+                GrapeRankResult serial = new GrapeRankAlgorithm(neo4j, postgres, Sweep.synchronous(1))
+                        .graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
+                System.out.println("COMPARE running graperank_jacobi on " + cores + " threads");
+                GrapeRankResult spread = new GrapeRankAlgorithm(neo4j, postgres, Sweep.synchronous(cores))
+                        .graperankAllSteps(observerId, Constants.DEFAULT_PARAMS, List.of(), List.of());
+
+                int rankChanged = 0, over50 = 0, higherInPlace = 0, verifiedFlips = 0, threadDiffers = 0;
+                double max = 0;
+                for (Map.Entry<Integer, ScoreCard> entry : inPlace.scorecardsById().entrySet()) {
+                    ScoreCard a = entry.getValue();
+                    ScoreCard b = serial.scorecardsById().get(entry.getKey());
+                    ScoreCard c = spread.scorecardsById().get(entry.getKey());
+                    double d = Math.abs(a.getInfluence() - b.getInfluence());
+                    max = Math.max(max, d);
+                    if (Math.round(a.getInfluence() * 100) != Math.round(b.getInfluence() * 100)) rankChanged++;
+                    if (d > 0.5) over50++;
+                    if (d > 0.5 && a.getInfluence() > b.getInfluence()) higherInPlace++;
+                    if (!a.getVerified().equals(b.getVerified())) verifiedFlips++;
+                    if (Double.doubleToLongBits(b.getInfluence()) != Double.doubleToLongBits(c.getInfluence())) threadDiffers++;
+                }
+                System.out.printf("COMPARE jacobi pass %d: %d scorecards; rounds %d -> %d; max Influence diff %.6f; "
+                                + "rank (0-100) changed %d, of them by > 50: %d (%d higher under graperank); verified flips %d; "
+                                + "1 thread vs %d threads differ on %d%n",
+                        pass, inPlace.scorecardsById().size(), inPlace.rounds(), serial.rounds(), max,
+                        rankChanged, over50, higherInPlace, verifiedFlips, cores, threadDiffers);
+            }
+        }
+    }
+
     private static String untimed(com.fasterxml.jackson.databind.ObjectMapper mapper, GrapeRankResult result) {
         return mapper.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(result)
                 .without("durationSeconds").toString();

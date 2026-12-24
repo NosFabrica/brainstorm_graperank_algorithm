@@ -37,6 +37,60 @@ All carry `observer` (the one pubkey) and `success`; everyone else is named by U
 
 A run that failed sends one inline message, to `run:summary` only.
 
+## Algorithms and their inputs
+
+Adding one: [docs/adding-an-algorithm.md](docs/adding-an-algorithm.md).
+
+The worker runs an algorithm it finds in `AlgorithmRegistry` by name; today there is one,
+`graperank`, and every run gets it. An algorithm is a `ScoreAlgorithm`: a unique name, a revision
+that goes up only when scores can change, its params, and a `Declaration` of what it uses.
+
+- **Which algorithm a request gets.** The request's `algorithm` names it; one that names none
+  (an older server) gets `graperank`. Its params come from `params`, else from
+  `graperank_params`. The run's summary names the algorithm and its revision.
+- **What a Scorecard carries.** Every algorithm gives Influence and hops; the counts beyond them
+  are its extras, declared by name (`graperank`: `trusted_followers`, `trusted_reporters`,
+  `trusted_muters`). A run's Scorecards are columns (`Scorecards`), not one object per user. A run
+  that lacks a declared extra, or has an Influence outside 0..1, fails before anything is sent.
+  `run:assertions` and `run:scorecards` name the algorithm, its revision and the extras, and each
+  card carries hops, Influence and those extras; brainstorm_server refuses a message that lacks an
+  extra its own declaration of the algorithm lists. `run:assertions` holds a card per user;
+  `run:scorecards` holds the scores as one array per field (`columns`: `ids`, `influence`, `hops`,
+  each extra), which the server writes by User id.
+- **Stored scores a run no longer reaches.** After any algorithm the worker names the stored
+  scores for users it did not score at all (`unreachedIds` on `run:scorecards`) and how fresh its
+  graph was (`graphAsOf`: now for the live graph, the build time for a snapshot). The server clears
+  them only when that is no older than the Observer's last write. A run that reached nobody, or
+  that did not read every stored score, names none.
+- **Tiers** are the same for every algorithm. The one part an algorithm declares is its flagged
+  rule: how many trusted reporters flag a user at or below the verified line (`graperank`: 2;
+  none declared flags nobody). The run's tier counts use it; the server declares the same rule.
+- **`graperank_jacobi`** is GrapeRank with synchronous rounds: every user's Influence comes from
+  the round before, so the order users are held in moves no score beyond rounding, and a round is
+  spread over every core the JVM may use (`availableProcessors`). Same inputs and params as
+  `graperank`; about twice the rounds. Registered, and no Observer is on it.
+- **Lanes are shared.** Every algorithm's requests go through the same lanes, and every worker
+  runs every algorithm in the registry. A request for one this worker does not have (an older
+  worker) fails with `UNKNOWN_ALGORITHM`.
+- **Inputs.** An algorithm declares the `Input`s it reads (`follow-walk`, `incoming-relationships`,
+  `designations`, `nip05-status`, `stored-scores`). A run hands it only those: reading another one
+  fails the run. At startup the worker checks every algorithm against the inputs each graph it can
+  open provides (`WorkerInputs`), and does not start if one is missing.
+- **Adding an input:** a new `Input`; the read on `WorkerGraph` (or a new store) with an adapter in
+  every graph that can provide it, and its name in that graph's `INPUTS`; the guard in
+  `DeclaredGraph`. An algorithm then declares it.
+- **After any algorithm** the worker works out what to publish again, store and clear against
+  the Observer's stored scores (`PostRun`): an algorithm only scores. Those stored scores are
+  read once per run and kept (`RememberedScores`), for the algorithm and for that step.
+- **Designated and compromised keys** come with the request. An algorithm that declares it does
+  not honour designations is not handed the designated keys. Compromised keys are not a choice:
+  every algorithm is handed them and must hold each at Influence 0; a run that scores one above
+  0 fails.
+- **Tests every algorithm passes:** `AlgorithmContractTest`, and `GoldenScoresTest`, which keeps
+  each algorithm's scores on three fixed graphs under `src/test/resources/golden/<name>@<revision>/`.
+  After a change meant to move scores, raise `revision()` and run the tests once with
+  `-Dgolden.write=true`, in the same change.
+
 ## Adding a new GrapeRank param
 
 Python (`brainstorm_server`) is the source of truth for preset values. Changes touch both repos — see the full checklist in [`brainstorm_server/README.md`](../brainstorm_server/README.md#adding--removing-a-graperank-preset-param).

@@ -1,6 +1,7 @@
 package com.nosfabrica.graperank.stream;
 
-import com.nosfabrica.graperank.rank.ScoreCard;
+import com.nosfabrica.graperank.algorithm.GrapeRankScoreAlgorithm;
+import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.Collection;
 import java.util.HashSet;
@@ -23,27 +24,34 @@ final class TierCounts {
 
     private TierCounts() {}
 
+    /** Under GrapeRank's flagged rule. */
     static String tierOf(double influence, int trustedReporters, double verifiedLine) {
+        return tierOf(influence, trustedReporters, verifiedLine, GrapeRankScoreAlgorithm.FLAGGED_REPORTERS);
+    }
+
+    /** [flaggedReporters]: the algorithm's declared rule; null flags nobody. */
+    static String tierOf(double influence, int trustedReporters, double verifiedLine, Integer flaggedReporters) {
         if (influence > verifiedLine) {
             if (influence >= HIGH) return "high";
             if (influence >= MEDIUM_HIGH) return "medium_high";
             if (influence >= MEDIUM) return "medium";
             return "medium_low";
         }
-        return trustedReporters >= 2 ? FLAGGED : "low";
+        return flaggedReporters != null && trustedReporters >= flaggedReporters ? FLAGGED : "low";
     }
 
     /** Compromised users are counted in no tier. */
-    static Map<String, Map<Integer, Integer>> of(Map<Integer, ScoreCard> cards, double verifiedLine,
-                                                 Collection<Integer> compromised) {
+    static Map<String, Map<Integer, Integer>> of(Scorecards scores, double verifiedLine,
+                                                 Collection<Integer> compromised, Integer flaggedReporters) {
         Map<String, Map<Integer, Integer>> counts = new LinkedHashMap<>();
         for (String name : NAMES) counts.put(name, new TreeMap<>());
         Set<Integer> skip = new HashSet<>(compromised);
-        cards.forEach((id, card) -> {
-            if (skip.contains(id)) return;
-            counts.get(tierOf(card.getInfluence(), card.getTrustedReporters(), verifiedLine))
-                    .merge(card.getHops(), 1, Integer::sum);
-        });
+        for (int row = 0; row < scores.size(); row++) {
+            if (skip.contains(scores.id(row))) continue;
+            counts.get(tierOf(scores.influence(row), scores.extra(Scorecards.TRUSTED_REPORTERS, row), verifiedLine,
+                            flaggedReporters))
+                    .merge(scores.hops(row), 1, Integer::sum);
+        }
         return counts;
     }
 }

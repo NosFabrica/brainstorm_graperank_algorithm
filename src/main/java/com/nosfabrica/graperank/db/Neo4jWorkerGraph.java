@@ -2,9 +2,14 @@ package com.nosfabrica.graperank.db;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /** The graph read from Neo4j per batch over several sessions: the fallback when no snapshot exists. */
 public class Neo4jWorkerGraph implements WorkerGraph {
+
+    /** The inputs this graph provides. */
+    public static final Set<Input> INPUTS = Set.of(
+            Input.FOLLOW_WALK, Input.INCOMING_RELATIONSHIPS, Input.DESIGNATIONS, Input.NIP05_STATUS);
 
     private final Neo4jHelper graph;
     private final int sessions;

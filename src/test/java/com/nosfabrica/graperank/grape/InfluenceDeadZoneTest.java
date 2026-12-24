@@ -101,10 +101,10 @@ class InfluenceDeadZoneTest {
     /** RATER's Influence after holding `computed` against `stored` (null = nothing stored). */
     private static double held(Double stored, double computed) {
         int observer = 0, rater = 1;
-        ScoreGraph graph = new ScoreGraph(observer, new int[]{observer, rater}, Map.of());
+        ScoreGraph graph = new ScoreGraph(observer, new int[]{observer, rater}, new double[2]);
         graph.influence[graph.row(rater)] = computed;
-        Map<Integer, Double> storedInfluence = new HashMap<>();
-        storedInfluence.put(rater, stored);
+        double[] storedInfluence = new double[2];
+        if (stored != null) storedInfluence[graph.row(rater)] = stored;
         graph.holdInfluence(storedInfluence, Constants.INFLUENCE_DEAD_ZONE, Constants.PERSIST_FLOOR);
         return graph.influence[graph.row(rater)];
     }

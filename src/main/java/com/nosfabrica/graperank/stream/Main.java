@@ -3,6 +3,10 @@ package com.nosfabrica.graperank.stream;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nosfabrica.graperank.algorithm.AlgorithmRegistry;
+import com.nosfabrica.graperank.algorithm.RunContext;
+import com.nosfabrica.graperank.algorithm.RunRequest;
+import com.nosfabrica.graperank.algorithm.UnknownAlgorithmException;
 import com.nosfabrica.graperank.db.Neo4jHelper;
 import com.nosfabrica.graperank.db.Neo4jWorkerGraph;
 import com.nosfabrica.graperank.db.PostgresHelper;
@@ -29,9 +33,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.nosfabrica.graperank.exceptions.ErrorCode;
 import com.nosfabrica.graperank.exceptions.GrapeRankAlgorithmException;
-import com.nosfabrica.graperank.grape.GrapeRankAlgorithm;
 import com.nosfabrica.graperank.grape.GrapeRankError;
-import com.nosfabrica.graperank.grape.GrapeRankParams;
 import com.nosfabrica.graperank.grape.GrapeRankResult;
 
 public class Main {
@@ -51,6 +53,7 @@ public class Main {
     private static final ObjectMapper mapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .configure(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES, true);
+    private static final AlgorithmRegistry ALGORITHMS = AlgorithmRegistry.standard();
     private static final ExecutorService executor = Executors.newFixedThreadPool(4);
     // Heartbeats for the running job and the stale-claim reaper (JobLease).
     private static final ScheduledExecutorService leaseTimer = Executors.newScheduledThreadPool(1, r -> {
@@ -106,6 +109,8 @@ public class Main {
     }
 
     public static void main(String[] args) {
+        // A worker that cannot feed one of its algorithms does not start.
+        ALGORITHMS.requireInputs(WorkerInputs.bySource(snapshots != null));
         Runtime.getRuntime().addShutdownHook(new Thread(neo4jHelper::close));
         if (snapshots != null) {
             try {
@@ -210,16 +215,16 @@ public class Main {
         }
     }
 
-    private static GrapeRankParams resolveParams(JsonNode paramsNode) throws Exception {
-        if (paramsNode == null || paramsNode.isNull()) {
-            throw new IllegalArgumentException("graperank_params missing from payload");
-        }
-        return mapper.treeToValue(paramsNode, GrapeRankParams.class);
+    private static boolean pushFailureResult(Jedis redis, int privateId, GrapeRankError error) {
+        return pushFailureResult(redis, privateId, null, error);
     }
 
-    private static boolean pushFailureResult(Jedis redis, int privateId, GrapeRankError error) {
+    /** [requested]: the run that failed, when the request got as far as naming one. */
+    private static boolean pushFailureResult(Jedis redis, int privateId, RequestedRun requested, GrapeRankError error) {
         try {
-            redis.rpush(ResultMessages.SUMMARY_QUEUE, ResultMessages.failure(privateId, error));
+            String algorithm = requested == null ? null : requested.algorithm().name();
+            Integer revision = requested == null ? null : requested.algorithm().revision();
+            redis.rpush(ResultMessages.SUMMARY_QUEUE, ResultMessages.failure(privateId, error, algorithm, revision));
             System.err.println("Pushed failure result for privateId " + privateId + ": " + error.getCode() + " - " + error.getMessage());
             return true;
         } catch (Exception e) {
@@ -254,9 +259,12 @@ public class Main {
             int privateId = parsed.get("private_id").asInt();
             String observer = parsed.get("parameters").asText();
 
-            GrapeRankParams params;
+            RequestedRun requested;
             try {
-                params = resolveParams(parsed.get("graperank_params"));
+                requested = RequestedRun.of(parsed, ALGORITHMS);
+            } catch (UnknownAlgorithmException e) {
+                System.err.println("Refusing privateId " + privateId + ": " + e.getMessage());
+                return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.UNKNOWN_ALGORITHM, e.getMessage()));
             } catch (Exception e) {
                 System.err.println("Malformed graperank_params for privateId " + privateId + ", marking FAILED: " + e.getMessage());
                 return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.MALFORMED_PARAMS, e.getMessage()));
@@ -267,7 +275,7 @@ public class Main {
             List<String> compromisedPubkeys = RequestFields.pubkeys(parsed, "compromised_pubkeys");
             if (RequestFields.observerIsCompromised(observer, compromisedPubkeys)) {
                 System.err.println("Observer " + observer + " is compromised, refusing privateId " + privateId);
-                return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.COMPROMISED_OBSERVER,
+                return pushFailureResult(redis, privateId, requested, new GrapeRankError(ErrorCode.COMPROMISED_OBSERVER,
                         "The Observer's key is marked compromised"));
             }
 
@@ -280,7 +288,7 @@ public class Main {
                 graph = openGraph(RequestFields.text(parsed, "worker_graph"));
             } catch (IllegalArgumentException e) {
                 System.err.println("Refusing privateId " + privateId + ": " + e.getMessage());
-                return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.MALFORMED_PARAMS, e.getMessage()));
+                return pushFailureResult(redis, privateId, requested, new GrapeRankError(ErrorCode.MALFORMED_PARAMS, e.getMessage()));
             }
 
             processJobStarted(privateId);
@@ -296,22 +304,24 @@ public class Main {
                 Integer observerId = ids.get(observer);
                 if (observerId == null) {
                     System.err.println("Observer " + observer + " has no User id, marking FAILED: " + privateId);
-                    return pushFailureResult(redis, privateId, new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS,
+                    return pushFailureResult(redis, privateId, requested, new GrapeRankError(ErrorCode.NO_ELIGIBLE_USERS,
                             "The Observer is not in the graph"));
                 }
                 compromisedIds = idsOf(compromisedPubkeys, ids, "compromised");
-                result = new GrapeRankAlgorithm(graph, postgresHelper).graperankAllSteps(observerId, params,
-                        idsOf(designatedPubkeys, ids, "designated"), compromisedIds);
+                result = requested.run().run(new RunRequest(observerId, idsOf(designatedPubkeys, ids, "designated"), compromisedIds),
+                        new RunContext(graph, postgresHelper));
             } catch (Exception e) {
                 System.err.println("Algorithm failed for privateId " + privateId + ", marking FAILED: " + e.getMessage());
                 e.printStackTrace();
-                return pushFailureResult(redis, privateId, GrapeRankAlgorithmException.fromThrowable(e).toError());
+                return pushFailureResult(redis, privateId, requested, GrapeRankAlgorithmException.fromThrowable(e).toError());
             }
 
 
             long publishStart = System.currentTimeMillis();
             Map<String, String> messages = ResultMessages.of(result, observer,
-                    params.verifiedFollowersInfluenceCutoff(), compromisedIds, RequestFields.flag(parsed, "full_scores"));
+                    requested.run().verifiedLine(), compromisedIds, RequestFields.flag(parsed, "full_scores"),
+                    requested.algorithm().name(), requested.algorithm().revision(),
+                    requested.algorithm().declaration().flaggedReporters());
             ResultPayload.publish(redis, privateId, messages);
             System.out.println("TIMING result messages took "
                     + (System.currentTimeMillis() - publishStart) / 1000.0 + " seconds");
