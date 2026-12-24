@@ -131,6 +131,41 @@ class GraperankV2Test {
         assertTrue(total(networkWithRing(ring).scores(jacobi()), ring) > 10 * most, "the ring does pass it without the ceiling");
     }
 
+    /** The golden graphs are too well connected for the ceiling to bind, so what it gives is held
+     * here: a bot the gate does not follow has 0.85 of what the others hold, over the bots each
+     * follows. */
+    @Test
+    void aBotInsideTheRingHasItsShareOfWhatTheRingHolds() {
+        List<String> ring = names("bot", 200);
+        double follows = ring.size() - 1;
+        double expected = 0.85 * TRUST_ENTERING / 0.15 / (follows + 0.85) / 1e-7;
+        // The pass stops with 1e-9 of trust still moving, of which 0.85 / 0.15 would yet arrive,
+        // spread over the ring.
+        double yetToArrive = 1e-9 * 0.85 / 0.15 / follows / 1e-7;
+
+        Map<String, ScoreCard> scores = networkWithRing(ring).scores(v2());
+
+        for (String bot : ring.subList(GATE_FOLLOWS_INTO_THE_RING, ring.size())) {
+            double influence = scores.get(bot).getInfluence();
+            assertTrue(influence <= expected * (1 + 1e-9) && influence >= expected - yetToArrive,
+                    bot + ": " + influence + ", expected " + expected);
+        }
+    }
+
+    /** One account follows a hundred others, with a unit at which they are held to the ceiling. */
+    @Test
+    void whoAPenalisedAccountFollowsHasAReducedCeiling() {
+        List<String> followed = names("followed", 100);
+        ScoreAlgorithm<?> algorithm = GrapeRankScoreAlgorithm.v2(1, 3.0);
+        double ceiling = 0.85 * 0.85 / followed.size() / 3.0;
+
+        FollowNetwork network = new FollowNetwork().follow(OBSERVER, "suspect").follow("suspect", followed);
+        assertEquals(ceiling, network.scores(algorithm).get(followed.get(0)).getInfluence(), 1e-9);
+
+        network.nip05("suspect", "NOT_LISTED");
+        assertEquals(ceiling / 2, network.scores(algorithm).get(followed.get(0)).getInfluence(), 1e-9);
+    }
+
     @Test
     void theCeilingUnitDecidesHowMuchAReachedTrustAllows() {
         List<String> ring = names("bot", 200);
