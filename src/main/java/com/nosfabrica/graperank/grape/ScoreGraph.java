@@ -4,8 +4,6 @@ import com.nosfabrica.graperank.algorithm.Scorecards;
 
 import java.util.Arrays;
 import java.util.concurrent.ForkJoinPool;
-import java.util.function.IntToLongFunction;
-import java.util.stream.IntStream;
 
 /** One GrapeRank run as primitive columns. Row `i` is the user `userIds[i]`, ascending by User
  * id; edges are CSR, grouped by ratee. The sweep updates in place, so the row order is part of
@@ -101,7 +99,7 @@ final class ScoreGraph {
     /** Sweep until no Influence moves by more than the loop-break threshold. Returns rounds. */
     int iterate(Csr ratings, GrapeRankParams params) {
         final int[] off = ratings.off;
-        final int[] src = ratings.src;
+        final int[] src = ratings.raterRows();
         final byte[] kind = ratings.kind;
         final double[] ratingConfidence = {
                 params.followConfidence(), params.followConfidenceOfObserver(),
@@ -146,8 +144,6 @@ final class ScoreGraph {
         }
     }
 
-    private static final int ROWS_PER_TASK = 2048;
-
     /** A group growing slower than this a round settles near 0.02, the default verified line. */
     static final double SETTLED_SHARE = 0.01;
     /** Most rounds a run with a ceiling goes on after no Influence moves by more than the
@@ -167,70 +163,133 @@ final class ScoreGraph {
      * while small it moves by less than the loop-break delta. Without that, whether it takes off
      * depends on how long unrelated accounts keep the run going. Returns rounds. */
     int iterateSynchronous(Csr ratings, GrapeRankParams params, ForkJoinPool pool, double[] ceiling) {
-        final int[] off = ratings.off;
-        final int[] src = ratings.src;
-        final byte[] kind = ratings.kind;
-        final double[] ratingConfidence = {
-                params.followConfidence(), params.followConfidenceOfObserver(),
-                params.muteConfidence(), params.reportConfidence(), params.followConfidence()};
-        final double[] rating = {
-                params.followRating(), params.followRating(), params.muteRating(), params.reportRating(),
-                Constants.DESIGNATION_RATING};
-        final double attenuation = params.attenuationFactor();
-        final double rigor = params.rigor();
-        final int n = userIds.length;
-        final int tasks = (n + ROWS_PER_TASK - 1) / ROWS_PER_TASK;
-        // Pinned rows are never written, so they keep their value in both.
-        final double[] next = Arrays.copyOf(influence, n);
+        final RaterLayout layout = ratings.layout();
+        final int[] rows = layout.raterRows;
+        final int[] others = layout.otherRows;
+        Raters now = new Raters(rows.length);
+        Raters next = new Raters(rows.length);
+        Raters previous = new Raters(rows.length);
+        for (int k = 0; k < rows.length; k++) now.set(k, influence[rows[k]], params);
+        boolean othersCurrent = true;
         int rounds = 0;
         int slowRounds = 0;
 
         while (true) {
+            final Raters from = now;
+            final Raters to = next;
             // Counted, not any-match: every range must be computed.
-            IntToLongFunction range = task -> {
-                long moved = 0;
-                for (int i = task * ROWS_PER_TASK, last = Math.min(n, i + ROWS_PER_TASK); i < last; i++) {
-                    if (pinned[i]) continue;
-
-                    double sumOfWeights = 0;
-                    double sumOfWxr = 0;
-                    for (int e = off[i], end = off[i + 1]; e < end; e++) {
-                        double weight = ratingConfidence[kind[e]] * influence[src[e]] * attenuation;
-                        sumOfWeights += weight;
-                        sumOfWxr += weight * rating[kind[e]];
-                    }
-
-                    double avgScore = (sumOfWeights != 0) ? sumOfWxr / sumOfWeights : 0;
-                    averageScore[i] = avgScore;
-                    input[i] = sumOfWeights;
-                    confidence[i] = GrapeRankAlgorithm.convertInputToConfidence(sumOfWeights, rigor);
-
-                    double earned = Math.max(avgScore * confidence[i], 0);
-                    if (ceiling != null) earned = Math.min(earned, ceiling[i]);
-                    double computedInfluence = earned * factor[i];
-                    double delta = Math.abs(computedInfluence - influence[i]);
-                    if (delta > Constants.THRESHOLD_OF_LOOP_BREAK_GIVEN_MINIMUM_DELTA_INFLUENCE) {
-                        moved += PAST_DELTA;
-                    } else if (ceiling != null && delta > SETTLED_SHARE * computedInfluence) {
-                        moved++;
-                    }
-                    next[i] = computedInfluence;
+            long moved = layout.countOverRaters(pool, (first, last) -> {
+                long count = 0;
+                for (int k = first; k < last; k++) {
+                    double value = pinned[rows[k]] ? from.influence[k] : rate(rows[k], from, layout, params, ceiling);
+                    count += movement(value, from.influence[k], ceiling != null);
+                    to.set(k, value, params);
                 }
-                return moved;
-            };
-            long moved = pool == null
-                    ? IntStream.range(0, tasks).mapToLong(range).sum()
-                    : pool.submit(() -> IntStream.range(0, tasks).parallel().mapToLong(range).sum()).join();
-            System.arraycopy(next, 0, influence, 0, n);
-
+                return count;
+            });
             rounds++;
             System.out.println("NUMBER OF ROUNDS: " + rounds);
-            if (moved == 0) return rounds;
-            if (moved < PAST_DELTA && ++slowRounds >= MAX_SLOW_ROUNDS) {
-                System.out.println("Stopped with " + moved + " tiny Influences still moving");
-                return rounds;
+
+            boolean stop = moved < PAST_DELTA && moved > 0 && ++slowRounds >= MAX_SLOW_ROUNDS;
+            if (moved == 0 || stop) {
+                // Nobody reads the others' Influence, so theirs is worked out only once it can end
+                // the run. After rounds without them, what they held follows from the round before.
+                final boolean current = othersCurrent;
+                final Raters earlier = previous;
+                moved += layout.countOverOthers(pool, (first, last) -> {
+                    long count = 0;
+                    for (int k = first; k < last; k++) {
+                        int i = others[k];
+                        if (pinned[i]) continue;
+                        double held = current ? influence[i] : rate(i, earlier, layout, params, ceiling);
+                        influence[i] = rate(i, from, layout, params, ceiling);
+                        count += movement(influence[i], held, ceiling != null);
+                    }
+                    return count;
+                });
+                if (moved == 0 || stop) {
+                    if (stop) System.out.println("Stopped with " + moved + " Influences still moving");
+                    for (int k = 0; k < rows.length; k++) influence[rows[k]] = to.influence[k];
+                    return rounds;
+                }
+                othersCurrent = true;
+            } else {
+                othersCurrent = false;
             }
+            next = previous;
+            previous = from;
+            now = to;
         }
+    }
+
+    /** Raters' Influence in one round, by rater number, and the weight a plain follow of theirs has. */
+    private static final class Raters {
+        final double[] influence;
+        final double[] followWeight;
+
+        Raters(int count) {
+            influence = new double[count];
+            followWeight = new double[count];
+        }
+
+        void set(int k, double value, GrapeRankParams params) {
+            influence[k] = value;
+            followWeight[k] = params.followConfidence() * value * params.attenuationFactor();
+        }
+    }
+
+    private static long movement(double value, double held, boolean untilSettled) {
+        double delta = Math.abs(value - held);
+        if (delta > Constants.THRESHOLD_OF_LOOP_BREAK_GIVEN_MINIMUM_DELTA_INFLUENCE) return PAST_DELTA;
+        return untilSettled && delta > SETTLED_SHARE * value ? 1 : 0;
+    }
+
+    /** Row `i`'s Influence given its raters', keeping the values it came from. */
+    private double rate(int i, Raters raters, RaterLayout layout, GrapeRankParams params, double[] ceiling) {
+        final int[] rater = layout.rater;
+        final byte[] kind = layout.kind;
+        final double[] followWeight = raters.followWeight;
+        double sumOfWeights = 0;
+        double sumOfWxr = 0;
+        int e = layout.off[i];
+        final int end = layout.off[i + 1];
+        // Rated 1.0, a follow adds the same to both sums.
+        if (params.followRating() == 1.0) {
+            for (int followsEnd = layout.followsEnd[i]; e < followsEnd; e++) sumOfWeights += followWeight[rater[e]];
+            sumOfWxr = sumOfWeights;
+        }
+        for (; e < end; e++) {
+            double weight = confidenceOf(kind[e], params) * raters.influence[rater[e]] * params.attenuationFactor();
+            sumOfWeights += weight;
+            sumOfWxr += weight * ratingOf(kind[e], params);
+        }
+
+        double avgScore = (sumOfWeights != 0) ? sumOfWxr / sumOfWeights : 0;
+        averageScore[i] = avgScore;
+        input[i] = sumOfWeights;
+        confidence[i] = GrapeRankAlgorithm.convertInputToConfidence(sumOfWeights, params.rigor());
+
+        double earned = Math.max(avgScore * confidence[i], 0);
+        if (ceiling != null) earned = Math.min(earned, ceiling[i]);
+        return earned * factor[i];
+    }
+
+    private static double confidenceOf(byte kind, GrapeRankParams params) {
+        return switch (kind) {
+            case OBSERVER_FOLLOW -> params.followConfidenceOfObserver();
+            case MUTE -> params.muteConfidence();
+            case REPORT -> params.reportConfidence();
+            default -> params.followConfidence();
+        };
+    }
+
+    private static double ratingOf(byte kind, GrapeRankParams params) {
+        return switch (kind) {
+            case MUTE -> params.muteRating();
+            case REPORT -> params.reportRating();
+            case DESIGNATE -> Constants.DESIGNATION_RATING;
+            default -> params.followRating();
+        };
     }
 
     /** Back to before the first round: everyone not pinned at Influence 0. */
@@ -243,14 +302,15 @@ final class ScoreGraph {
      * account that is only followed, down to 0. Pinned rows are the Observer's choice: 1. Null
      * when every row's is 1. */
     double[] standing(Csr ratings, GrapeRankParams params) {
+        RaterLayout layout = ratings.layout();
         double[] standing = null;
         double followed = params.followRating() > 0 ? params.followRating() : 1.0;
         for (int i = 0; i < userIds.length; i++) {
             if (pinned[i]) continue;
             boolean disputed = false;
-            for (int e = ratings.off[i], end = ratings.off[i + 1]; e < end && !disputed; e++) {
-                byte k = ratings.kind[e];
-                disputed = (k == MUTE || k == REPORT) && influence[ratings.src[e]] > 0;
+            for (int e = layout.followsEnd[i], end = layout.off[i + 1]; e < end && !disputed; e++) {
+                byte k = layout.kind[e];
+                disputed = (k == MUTE || k == REPORT) && influence[layout.raterRows[layout.rater[e]]] > 0;
             }
             if (!disputed) continue;
             double share = Math.min(1.0, Math.max(averageScore[i] / followed, 0.0));
@@ -298,7 +358,7 @@ final class ScoreGraph {
             int followers = 0, muters = 0, reporters = 0;
             for (int e = ratings.off[i]; e < ratings.off[i + 1]; e++) {
                 byte k = ratings.kind[e];
-                if (influence[ratings.src[e]] > cutoff[k]) {
+                if (influence[ratings.raterRow(e)] > cutoff[k]) {
                     switch (k) {
                         case FOLLOW, OBSERVER_FOLLOW -> followers++;
                         case MUTE -> muters++;
@@ -337,17 +397,34 @@ final class ScoreGraph {
     static final byte REPORT = 3;
     static final byte DESIGNATE = 4;
 
-    /** Compressed sparse rows: row `i`'s edges are `src[off[i] .. off[i + 1])`, with each edge's kind
-     * at the same position. */
+    /** Compressed sparse rows: row `i`'s edges are at `[off[i], off[i + 1])`. */
     static final class Csr {
         final int[] off;
-        final int[] src;
+        private final int[] src;
         final byte[] kind;
+        private RaterLayout layout;
 
         private Csr(int[] off, int[] src, byte[] kind) {
             this.off = off;
             this.src = src;
             this.kind = kind;
+        }
+
+        int raterRow(int edge) {
+            return layout == null ? src[edge] : layout.raterRows[src[edge]];
+        }
+
+        /** Every edge's rater as a row. Not once {@link #layout} was asked for. */
+        int[] raterRows() {
+            if (layout != null) throw new IllegalStateException("the edges are numbered by rater");
+            return src;
+        }
+
+        /** The same edges for a synchronous sweep. It takes over their array: a second one of
+         * tens of millions of edges is too much to hold. */
+        RaterLayout layout() {
+            if (layout == null) layout = new RaterLayout(off, src, kind);
+            return layout;
         }
     }
 
