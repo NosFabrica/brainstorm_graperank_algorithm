@@ -151,8 +151,10 @@ final class ScoreGraph {
     /** {@link #iterate} with every user's Influence worked out from the round before, so the row
      * order is not part of the result. A round is split into row ranges on [pool], or run on the
      * calling thread when it is null: each user's sum is taken in the same order either way, so
-     * the scores are the same on any number of threads. Returns rounds. */
-    int iterateSynchronous(Csr ratings, GrapeRankParams params, ForkJoinPool pool) {
+     * the scores are the same on any number of threads. [ceiling]: the most Influence each row may
+     * be given before its `factor`, null for no ceiling; pinned rows are not held to it. Returns
+     * rounds. */
+    int iterateSynchronous(Csr ratings, GrapeRankParams params, ForkJoinPool pool, double[] ceiling) {
         final int[] off = ratings.off;
         final int[] src = ratings.src;
         final byte[] kind = ratings.kind;
@@ -190,7 +192,9 @@ final class ScoreGraph {
                     input[i] = sumOfWeights;
                     confidence[i] = GrapeRankAlgorithm.convertInputToConfidence(sumOfWeights, rigor);
 
-                    double computedInfluence = Math.max(avgScore * confidence[i], 0) * factor[i];
+                    double earned = Math.max(avgScore * confidence[i], 0);
+                    if (ceiling != null) earned = Math.min(earned, ceiling[i]);
+                    double computedInfluence = earned * factor[i];
                     if (Math.abs(computedInfluence - influence[i])
                             > Constants.THRESHOLD_OF_LOOP_BREAK_GIVEN_MINIMUM_DELTA_INFLUENCE) {
                         moved++;

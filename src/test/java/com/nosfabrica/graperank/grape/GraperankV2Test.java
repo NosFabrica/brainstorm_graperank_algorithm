@@ -1,0 +1,251 @@
+package com.nosfabrica.graperank.grape;
+
+import com.nosfabrica.graperank.algorithm.AlgorithmRegistry;
+import com.nosfabrica.graperank.algorithm.GrapeRankScoreAlgorithm;
+import com.nosfabrica.graperank.algorithm.ScoreAlgorithm;
+import com.nosfabrica.graperank.rank.ScoreCard;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+import static com.nosfabrica.graperank.grape.FollowNetwork.OBSERVER;
+import static com.nosfabrica.graperank.grape.FollowNetwork.names;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * `graperank_v2`: GrapeRank with each user's Influence held to the trust that reaches them from the
+ * Observer, so accounts that follow each other cannot lift themselves.
+ *
+ * The ring: the Observer follows PEOPLE, forty of whom follow the whole CROWD and the GATE. The
+ * gate follows the crowd too, and two accounts of a ring whose members all follow each other.
+ * Nobody else follows the ring.
+ */
+class GraperankV2Test {
+
+    private static final List<String> PEOPLE = names("person", 400);
+    private static final List<String> CROWD = names("crowd", 4000);
+    private static final String GATE = "gate";
+    private static final int GATE_FOLLOWERS = 40;
+    private static final int GATE_FOLLOWS_INTO_THE_RING = 2;
+
+    /** What enters the ring, by hand: the Observer's trust over its follows, a person's over
+     * theirs, the gate's over its own. */
+    private static final double TRUST_ENTERING = trustEntering();
+
+    private static double trustEntering() {
+        double person = 0.85 / PEOPLE.size();
+        double gate = GATE_FOLLOWERS * 0.85 * person / (CROWD.size() + 1);
+        return GATE_FOLLOWS_INTO_THE_RING * 0.85 * gate / (CROWD.size() + GATE_FOLLOWS_INTO_THE_RING);
+    }
+
+    private static FollowNetwork networkWithRing(List<String> ring) {
+        FollowNetwork network = new FollowNetwork().follow(OBSERVER, PEOPLE);
+        for (String person : PEOPLE.subList(0, GATE_FOLLOWERS)) network.follow(person, CROWD).follow(person, GATE);
+        network.follow(GATE, CROWD);
+        network.follow(GATE, ring.subList(0, Math.min(ring.size(), GATE_FOLLOWS_INTO_THE_RING)));
+        for (String bot : ring) for (String other : ring) if (!bot.equals(other)) network.follow(bot, other);
+        return network;
+    }
+
+    private static ScoreAlgorithm<?> jacobi() {
+        return GrapeRankScoreAlgorithm.jacobi(1);
+    }
+
+    private static ScoreAlgorithm<?> v2() {
+        return GrapeRankScoreAlgorithm.v2(1);
+    }
+
+    private static double lowest(Map<String, ScoreCard> scores, Collection<String> users) {
+        return users.stream().mapToDouble(u -> scores.get(u).getInfluence()).min().orElseThrow();
+    }
+
+    private static double highest(Map<String, ScoreCard> scores, Collection<String> users) {
+        return users.stream().mapToDouble(u -> scores.get(u).getInfluence()).max().orElseThrow();
+    }
+
+    private static double total(Map<String, ScoreCard> scores, Collection<String> users) {
+        return users.stream().mapToDouble(u -> scores.get(u).getInfluence()).sum();
+    }
+
+    private static void assertSameToTheLastBit(PubkeyResult expected, PubkeyResult actual) {
+        assertEquals(expected.rounds(), actual.rounds());
+        assertEquals(expected.scorecards().keySet(), actual.scorecards().keySet());
+        expected.scorecards().forEach((user, card) -> {
+            ScoreCard other = actual.scorecards().get(user);
+            assertEquals(Double.doubleToLongBits(card.getInfluence()), Double.doubleToLongBits(other.getInfluence()),
+                    user + ": " + card.getInfluence() + " vs " + other.getInfluence());
+            assertEquals(card.getTrustedFollowers(), other.getTrustedFollowers(), user);
+        });
+    }
+
+    @Test
+    void itIsRegisteredBesideTheOthersAndIsNotTheDefault() {
+        AlgorithmRegistry registry = AlgorithmRegistry.standard();
+        assertEquals(List.of("graperank", "graperank_jacobi", "graperank_v2"), registry.names());
+        assertEquals(1, registry.resolve("graperank_v2").revision());
+        assertEquals("graperank", registry.resolve(null).name());
+    }
+
+    @Test
+    void itTakesGraperanksParamsAndInputs() {
+        ScoreAlgorithm<?> graperank = AlgorithmRegistry.standard().resolve("graperank");
+        ScoreAlgorithm<?> v2 = AlgorithmRegistry.standard().resolve("graperank_v2");
+        assertEquals(graperank.defaultParams(), v2.defaultParams());
+        assertEquals(graperank.requiredParams(), v2.requiredParams());
+        assertEquals(graperank.declaration(), v2.declaration());
+    }
+
+    @Test
+    void aRingLiftsItselfToTheTopWithoutTheCeilingAndStaysTinyWithIt() {
+        List<String> ring = names("bot", 200);
+        FollowNetwork network = networkWithRing(ring);
+
+        Map<String, ScoreCard> before = network.scores(jacobi());
+        Map<String, ScoreCard> after = network.scores(v2());
+
+        double gate = before.get(GATE).getInfluence();
+        assertTrue(gate > 0.1 && gate < 0.6, "the gate has a middling Influence: " + gate);
+        assertTrue(lowest(before, ring) > 0.9, "without the ceiling: " + lowest(before, ring));
+        assertTrue(highest(after, ring) < Constants.DEFAULT_CUTOFF_OF_VALID_USER, "with it: " + highest(after, ring));
+        assertEquals(gate, after.get(GATE).getInfluence(), "the gate itself is not held down");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {100, 200, 400})
+    void aLargerRingHasNoMoreInfluenceToShare(int size) {
+        List<String> ring = names("bot", size);
+        // What enters goes round, 0.85 of it each time: 1 / 0.15 of it in all.
+        double most = TRUST_ENTERING / 0.15 / TrustCeiling.DEFAULT_UNIT;
+
+        double total = total(networkWithRing(ring).scores(v2()), ring);
+
+        assertTrue(total > 0 && total <= most * (1 + 1e-9), size + " bots hold " + total + ", at most " + most);
+        assertTrue(total(networkWithRing(ring).scores(jacobi()), ring) > 10 * most, "the ring does pass it without the ceiling");
+    }
+
+    @Test
+    void theCeilingUnitDecidesHowMuchAReachedTrustAllows() {
+        List<String> ring = names("bot", 200);
+        FollowNetwork network = networkWithRing(ring);
+
+        double total = total(network.scores(GrapeRankScoreAlgorithm.v2(1, 1e-6)), ring);
+
+        assertTrue(total > 0 && total <= TRUST_ENTERING / 0.15 / 1e-6, "" + total);
+        assertTrue(total < total(network.scores(v2()), ring));
+    }
+
+    @Test
+    void aRingsFollowsDoNotLiftARealUser() {
+        List<String> ring = names("bot", 200);
+        String real = "real-user";
+        String theirFollower = PEOPLE.get(PEOPLE.size() - 1);
+        FollowNetwork without = networkWithRing(ring).follow(theirFollower, real);
+        FollowNetwork with = networkWithRing(ring).follow(theirFollower, real);
+        for (String bot : ring) with.follow(bot, real);
+
+        double alone = without.scores(v2()).get(real).getInfluence();
+        assertTrue(alone > 0);
+        assertTrue(with.scores(jacobi()).get(real).getInfluence() > alone + 0.5, "the ring lifts them without the ceiling");
+        assertEquals(alone, with.scores(v2()).get(real).getInfluence(), 0.01, "less than a rank");
+    }
+
+    /** Nobody here is short of trust, so the ceiling binds nowhere. */
+    @Test
+    void anOrdinaryWellFollowedNetworkScoresAsWithoutTheCeiling() {
+        Random random = new Random(5);
+        List<String> users = names("user", 1500);
+        FollowNetwork network = new FollowNetwork().follow(OBSERVER, users.subList(0, 60));
+        for (String user : users) {
+            int follows = 60 + random.nextInt(80);
+            for (int k = 0; k < follows; k++) {
+                String other = users.get(random.nextInt(users.size()));
+                if (!other.equals(user)) network.follow(user, other);
+            }
+            if (random.nextDouble() < 0.1) network.mute(user, users.get(random.nextInt(users.size())));
+        }
+        users.subList(0, 20).forEach(user -> network.nip05(user, "NOT_LISTED"));
+
+        PubkeyResult before = network.result(jacobi(), List.of(users.get(9)), List.of(users.get(8)));
+
+        assertTrue(before.scorecards().values().stream().filter(c -> c.getInfluence() > 0.5).count() > 500);
+        assertSameToTheLastBit(before, network.result(v2(), List.of(users.get(9)), List.of(users.get(8))));
+    }
+
+    /** A unit so large that every ceiling is all but 0. */
+    @Test
+    void theObserverAndTheKeysTheyDesignatedAreNotHeldToTheCeiling() {
+        FollowNetwork network = new FollowNetwork().follow(OBSERVER, List.of("alice", "bob"))
+                .designate(OBSERVER, "own-signer");
+        ScoreAlgorithm<?> strict = GrapeRankScoreAlgorithm.v2(1, 1e6);
+
+        Map<String, ScoreCard> scores = network.result(strict, List.of("alice", "unreached"), List.of()).scorecards();
+
+        assertEquals(1.0, scores.get(OBSERVER).getInfluence());
+        for (String designated : List.of("alice", "unreached", "own-signer")) {
+            assertEquals(Constants.DESIGNATED_KEY_INFLUENCE, scores.get(designated).getInfluence(), designated);
+        }
+        assertTrue(scores.get("bob").getInfluence() < 1e-6, "everyone else is");
+    }
+
+    @Test
+    void aKeyReachedOnlyThroughSomeoneElsesDesignationIsScored() {
+        FollowNetwork network = new FollowNetwork().follow(OBSERVER, "alice").designate("alice", "her-signer");
+
+        ScoreCard signer = network.scores(v2()).get("her-signer");
+
+        assertTrue(signer.getInfluence() > 0);
+        assertEquals(Constants.UNREACHABLE_HOPS, signer.getHops());
+        assertEquals(network.scores(jacobi()).get("her-signer").getInfluence(), signer.getInfluence());
+    }
+
+    @Test
+    void aCompromisedGateLetsNothingIntoTheRing() {
+        List<String> ring = names("bot", 50);
+
+        Map<String, ScoreCard> scores = networkWithRing(ring).result(v2(), List.of(), List.of(GATE)).scorecards();
+
+        assertEquals(0.0, scores.get(GATE).getInfluence());
+        assertEquals(0.0, highest(scores, ring));
+    }
+
+    @Test
+    void anObserverWithNoFollowsScoresOnlyTheKeysTheyDesignated() {
+        PubkeyResult nobody = new FollowNetwork().result(v2(), List.of(), List.of());
+        PubkeyResult designatedOnly = new FollowNetwork().result(v2(), List.of("signer"), List.of());
+
+        assertFalse(nobody.success());
+        assertFalse(designatedOnly.success());
+        assertEquals(Constants.DESIGNATED_KEY_INFLUENCE, designatedOnly.scorecards().get("signer").getInfluence());
+    }
+
+    /** Several row ranges to a round, with a ring for the ceiling to bind on. */
+    @Test
+    void spreadOverThreadsItGivesTheSameScoresAsOnOne() {
+        FollowNetwork network = networkWithRing(names("bot", 200));
+        PubkeyResult onOne = network.result(v2(), List.of(), List.of());
+
+        for (int threads : new int[] {2, 4, 7}) {
+            ScoreAlgorithm<?> spread = GrapeRankScoreAlgorithm.v2(threads);
+            for (int run = 0; run < 3; run++) assertSameToTheLastBit(onOne, network.result(spread, List.of(), List.of()));
+        }
+    }
+
+    @Test
+    void theCeilingNeedsASynchronousSweep() {
+        assertThrows(IllegalArgumentException.class, () -> new GrapeRankAlgorithm(null, null, Sweep.IN_PLACE,
+                new TrustCeiling(TrustCeiling.DEFAULT_PASSED_ON, TrustCeiling.DEFAULT_UNIT)));
+    }
+
+    @Test
+    void itUsesEveryCoreUnlessTold() {
+        assertEquals(Runtime.getRuntime().availableProcessors(), GrapeRankScoreAlgorithm.v2().threads());
+    }
+}
