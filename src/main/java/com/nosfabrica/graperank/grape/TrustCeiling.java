@@ -10,7 +10,8 @@ import java.util.stream.IntStream;
  *
  * The Observer holds 1.0 of trust. Every account passes on [passedOn] of what reaches it, divided
  * equally among everyone it follows or designates, so accounts that follow each other share what
- * enters from outside and cannot add to it. Mutes and reports play no part.
+ * enters from outside and cannot add to it. A follow of oneself carries nothing. Mutes and reports
+ * carry no trust, but an account that is muted or reported passes on less ({@link #score}).
  *
  * [passedOn]: the share of its trust an account hands on, in (0, 1). [unit]: the trust that allows
  * an Influence of 1.0. */
@@ -36,10 +37,30 @@ public record TrustCeiling(double passedOn, double unit) {
         }
     }
 
-    /** Each row's ceiling. A compromised key passes nothing on and an NIP-05 penalised account
+    /** Scores [graph] under the ceiling, twice when anyone is muted or reported: how much of its
+     * trust such an account passes on is its {@link ScoreGraph#standing}, known only once it is
+     * scored. The second time starts over, since a ring that was let in would otherwise hold
+     * itself up. Returns the rounds of both. */
+    int score(ScoreGraph graph, ScoreGraph.Csr ratings, GrapeRankParams params, ForkJoinPool pool) {
+        double[] ceilings = of(graph, ratings, pool);
+        int rounds = graph.iterateSynchronous(ratings, params, pool, ceilings);
+        double[] standing = graph.standing(ratings, params);
+        if (standing == null) return rounds;
+
+        ceilings = of(graph, ratings, pool, standing, ceilings);
+        graph.restart();
+        return rounds + graph.iterateSynchronous(ratings, params, pool, ceilings);
+    }
+
+    double[] of(ScoreGraph graph, ScoreGraph.Csr ratings, ForkJoinPool pool) {
+        return of(graph, ratings, pool, null, null);
+    }
+
+    /** Each row's ceiling. [standing]: the share of its trust each row passes on, null for all of
+     * it. [from]: ceilings to start from, only to get there sooner, or null. A compromised key passes nothing on and an NIP-05 penalised account
      * its reduced share: both are the row's `factor`. A round is split into row ranges on [pool],
      * or run on the calling thread when it is null, with the same result to the last bit. */
-    double[] of(ScoreGraph graph, ScoreGraph.Csr ratings, ForkJoinPool pool) {
+    double[] of(ScoreGraph graph, ScoreGraph.Csr ratings, ForkJoinPool pool, double[] standing, double[] from) {
         long startTime = System.currentTimeMillis();
         final int n = graph.size();
         final int observer = graph.row(graph.observer);
@@ -50,13 +71,23 @@ public record TrustCeiling(double passedOn, double unit) {
         // What each row hands to one account it follows, per unit of its own trust.
         final double[] share = new double[n];
         final int[] out = new int[n];
-        for (int e = 0; e < src.length; e++) if (carriesTrust(kind[e])) out[src[e]]++;
-        for (int i = 0; i < n; i++) if (out[i] > 0) share[i] = passedOn * graph.factor[i] / out[i];
+        for (int i = 0; i < n; i++) {
+            for (int e = off[i], end = off[i + 1]; e < end; e++) if (src[e] != i && carriesTrust(kind[e])) out[src[e]]++;
+        }
+        for (int i = 0; i < n; i++) {
+            if (out[i] > 0) share[i] = passedOn * graph.factor[i] * (standing == null ? 1.0 : standing[i]) / out[i];
+        }
 
         final double[] trust = new double[n];
         final double[] next = new double[n];
-        // A run nobody was reached in may not hold the Observer: then no trust enters it.
-        if (observer >= 0) trust[observer] = 1.0;
+        // What each row hands to each account it follows this round: one read an edge, not two.
+        final double[] given = new double[n];
+        if (from != null) {
+            for (int i = 0; i < n; i++) trust[i] = from[i] * unit;
+        } else if (observer >= 0) {
+            // A run nobody was reached in may not hold the Observer: then no trust enters it.
+            trust[observer] = 1.0;
+        }
 
         final int tasks = (n + ROWS_PER_TASK - 1) / ROWS_PER_TASK;
         final double[] movedByTask = new double[tasks];
@@ -65,7 +96,7 @@ public record TrustCeiling(double passedOn, double unit) {
             for (int i = task * ROWS_PER_TASK, last = Math.min(n, i + ROWS_PER_TASK); i < last; i++) {
                 double sum = i == observer ? 1.0 : 0.0;
                 for (int e = off[i], end = off[i + 1]; e < end; e++) {
-                    if (carriesTrust(kind[e])) sum += share[src[e]] * trust[src[e]];
+                    if (src[e] != i && carriesTrust(kind[e])) sum += given[src[e]];
                 }
                 next[i] = sum;
                 moved += Math.abs(sum - trust[i]);
@@ -76,6 +107,7 @@ public record TrustCeiling(double passedOn, double unit) {
         int rounds = 0;
         double moved;
         do {
+            for (int i = 0; i < n; i++) given[i] = share[i] * trust[i];
             if (pool == null) {
                 for (int task = 0; task < tasks; task++) movedByTask[task] = range.applyAsDouble(task);
             } else {

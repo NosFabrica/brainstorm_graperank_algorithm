@@ -73,7 +73,10 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
   reaches them from the Observer (`TrustCeiling`). Before scoring, the Observer's 1.0 of trust is
   passed along follows and designations, each account handing on 0.85 of its own divided among
   everyone it follows; `1e-7` of trust allows an Influence of 1.0. Accounts that all follow each
-  other can share what enters from outside but not add to it, so a ring cannot lift itself. The
+  other can share what enters from outside but not add to it, so a ring cannot lift itself. An
+  account that is muted or reported passes on less: its average rating, from a first scoring, scales
+  its share, and everyone is then scored again. A follow of oneself carries no trust. The run goes on
+  until the smallest scores settle too, so whether a group takes off does not depend on others. The
   Observer and the keys they designated are exempt. Same inputs and params. Registered, and no
   Observer is on it.
 - **Lanes are shared.** Every algorithm's requests go through the same lanes, and every worker

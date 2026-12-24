@@ -410,12 +410,11 @@ public class GrapeRankAlgorithm {
                 + "s, build " + (gatherMillis - waitMillis) / 1000.0
                 + "s, " + edgeCount + " edges)");
 
-        double[] ceilings = ceiling == null ? null : ceiling.of(graph, ratingsByUser, sweep.pool);
-
         long algoStartTime = System.currentTimeMillis();
-        int rounds = sweep.synchronous
-                ? graph.iterateSynchronous(ratingsByUser, params, sweep.pool, ceilings)
-                : graph.iterate(ratingsByUser, params);
+        int rounds;
+        if (ceiling != null) rounds = ceiling.score(graph, ratingsByUser, params, sweep.pool);
+        else if (sweep.synchronous) rounds = graph.iterateSynchronous(ratingsByUser, params, sweep.pool, null);
+        else rounds = graph.iterate(ratingsByUser, params);
         long algoEndTime = System.currentTimeMillis();
         System.out.println("Algorithm took " + (algoEndTime - algoStartTime) / 1000.0 + " seconds"
                 + (sweep.synchronous ? " (synchronous, " + sweep.threads() + " threads)" : ""));

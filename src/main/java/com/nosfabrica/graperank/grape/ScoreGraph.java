@@ -148,12 +148,24 @@ final class ScoreGraph {
 
     private static final int ROWS_PER_TASK = 2048;
 
+    /** A group growing slower than this a round settles near 0.02, the default verified line. */
+    static final double SETTLED_SHARE = 0.01;
+    /** Most rounds a run with a ceiling goes on after no Influence moves by more than the
+     * loop-break delta: mutes can make a tiny one swing to and from 0 for good. */
+    static final int MAX_SLOW_ROUNDS = 200;
+    /** In a range's count: a row past the loop-break delta, above the rows past the share alone. */
+    private static final long PAST_DELTA = 1L << 32;
+
     /** {@link #iterate} with every user's Influence worked out from the round before, so the row
      * order is not part of the result. A round is split into row ranges on [pool], or run on the
      * calling thread when it is null: each user's sum is taken in the same order either way, so
      * the scores are the same on any number of threads. [ceiling]: the most Influence each row may
-     * be given before its `factor`, null for no ceiling; pinned rows are not held to it. Returns
-     * rounds. */
+     * be given before its `factor`, null for no ceiling; pinned rows are not held to it.
+     *
+     * A run with a ceiling also goes on while any Influence still moves by more than
+     * {@link #SETTLED_SHARE} of itself: a group that lifts itself grows by a share each round, and
+     * while small it moves by less than the loop-break delta. Without that, whether it takes off
+     * depends on how long unrelated accounts keep the run going. Returns rounds. */
     int iterateSynchronous(Csr ratings, GrapeRankParams params, ForkJoinPool pool, double[] ceiling) {
         final int[] off = ratings.off;
         final int[] src = ratings.src;
@@ -171,6 +183,7 @@ final class ScoreGraph {
         // Pinned rows are never written, so they keep their value in both.
         final double[] next = Arrays.copyOf(influence, n);
         int rounds = 0;
+        int slowRounds = 0;
 
         while (true) {
             // Counted, not any-match: every range must be computed.
@@ -195,8 +208,10 @@ final class ScoreGraph {
                     double earned = Math.max(avgScore * confidence[i], 0);
                     if (ceiling != null) earned = Math.min(earned, ceiling[i]);
                     double computedInfluence = earned * factor[i];
-                    if (Math.abs(computedInfluence - influence[i])
-                            > Constants.THRESHOLD_OF_LOOP_BREAK_GIVEN_MINIMUM_DELTA_INFLUENCE) {
+                    double delta = Math.abs(computedInfluence - influence[i]);
+                    if (delta > Constants.THRESHOLD_OF_LOOP_BREAK_GIVEN_MINIMUM_DELTA_INFLUENCE) {
+                        moved += PAST_DELTA;
+                    } else if (ceiling != null && delta > SETTLED_SHARE * computedInfluence) {
                         moved++;
                     }
                     next[i] = computedInfluence;
@@ -211,7 +226,42 @@ final class ScoreGraph {
             rounds++;
             System.out.println("NUMBER OF ROUNDS: " + rounds);
             if (moved == 0) return rounds;
+            if (moved < PAST_DELTA && ++slowRounds >= MAX_SLOW_ROUNDS) {
+                System.out.println("Stopped with " + moved + " tiny Influences still moving");
+                return rounds;
+            }
         }
+    }
+
+    /** Back to before the first round: everyone not pinned at Influence 0. */
+    void restart() {
+        for (int i = 0; i < userIds.length; i++) if (!pinned[i]) influence[i] = 0.0;
+    }
+
+    /** The share of its trust each row may pass on given how it is rated, from a finished run: 1
+     * for a row nobody with Influence mutes or reports, else its average rating against that of an
+     * account that is only followed, down to 0. Pinned rows are the Observer's choice: 1. Null
+     * when every row's is 1. */
+    double[] standing(Csr ratings, GrapeRankParams params) {
+        double[] standing = null;
+        double followed = params.followRating() > 0 ? params.followRating() : 1.0;
+        for (int i = 0; i < userIds.length; i++) {
+            if (pinned[i]) continue;
+            boolean disputed = false;
+            for (int e = ratings.off[i], end = ratings.off[i + 1]; e < end && !disputed; e++) {
+                byte k = ratings.kind[e];
+                disputed = (k == MUTE || k == REPORT) && influence[ratings.src[e]] > 0;
+            }
+            if (!disputed) continue;
+            double share = Math.min(1.0, Math.max(averageScore[i] / followed, 0.0));
+            if (share == 1.0) continue;
+            if (standing == null) {
+                standing = new double[userIds.length];
+                Arrays.fill(standing, 1.0);
+            }
+            standing[i] = share;
+        }
+        return standing;
     }
 
     /** Dead zone: an Influence that moved less than `width` from its stored value takes the
