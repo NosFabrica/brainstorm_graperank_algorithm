@@ -68,7 +68,9 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
 - **`graperank_jacobi`** is GrapeRank with synchronous rounds: every user's Influence comes from
   the round before, so the order users are held in moves no score beyond rounding, and a round is
   spread over every core the JVM may use (`availableProcessors`). Same inputs and params as
-  `graperank`; about twice the rounds. Registered, and no Observer is on it.
+  `graperank`; about twice the rounds. Users who mute each other can swing between two Influences
+  for good, all high and then all muted: the run then ends and gives each user the lower of the two.
+  Registered, and no Observer is on it.
 - **`graperank_v2`** is `graperank_jacobi` with a ceiling on each user's Influence: the trust that
   reaches them from the Observer (`TrustCeiling`). Before scoring, the Observer's 1.0 of trust is
   passed along follows and designations, each account handing on 0.85 of its own divided among

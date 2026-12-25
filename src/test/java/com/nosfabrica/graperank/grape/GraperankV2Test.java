@@ -5,6 +5,7 @@ import com.nosfabrica.graperank.algorithm.GrapeRankScoreAlgorithm;
 import com.nosfabrica.graperank.algorithm.ScoreAlgorithm;
 import com.nosfabrica.graperank.rank.ScoreCard;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -319,6 +320,22 @@ class GraperankV2Test {
         for (String friend : people.subList(2, 6)) network.mute(friend, muted);
         double least = network.scores(algorithm).get(followed.get(0)).getInfluence();
         assertTrue(least > 0 && least < ceiling, "" + least);
+    }
+
+    /** One account the Observer follows lets in sixty that all mute each other. */
+    @Test
+    @Timeout(20)
+    void accountsThatMuteEachOtherCannotKeepARunFromEnding() {
+        List<String> muters = names("muter", 60);
+        FollowNetwork network = new FollowNetwork().follow(OBSERVER, List.of("alice", "bob")).follow("alice", muters);
+        for (String muter : muters) for (String other : muters) if (!other.equals(muter)) network.mute(muter, other);
+
+        for (ScoreAlgorithm<?> algorithm : List.of(jacobi(), v2())) {
+            PubkeyResult result = network.result(algorithm, List.of(), List.of());
+            assertTrue(result.success());
+            assertEquals(network.scores(jacobi()).get("bob").getInfluence(), result.scorecards().get("alice").getInfluence());
+            assertEquals(0.0, highest(result.scorecards(), muters));
+        }
     }
 
     @Test

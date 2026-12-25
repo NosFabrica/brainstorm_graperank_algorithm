@@ -23,7 +23,10 @@ public record TrustCeiling(double passedOn, double unit) {
      * can be 1 / (1 - passedOn) times as much, and is divided by the unit: at the defaults it is
      * under 1e-4 of Influence for everyone together. */
     static final double SETTLED = 1e-12;
-    /** Never met: what still moves shrinks by at least [passedOn] a round. */
+    /** Rounds after which each result is fed back in as it is. What still moves then shrinks to
+     * [passedOn] of itself or less a round, which at the default settles in under 200 more. */
+    static final int MIXED_ROUNDS = 200;
+    /** Never met at the default [passedOn]. */
     static final int MAX_ROUNDS = 500;
 
     public TrustCeiling {
@@ -45,15 +48,16 @@ public record TrustCeiling(double passedOn, double unit) {
     double[] of(ScoreGraph graph, ScoreGraph.Csr ratings, ForkJoinPool pool) {
         long startTime = System.currentTimeMillis();
         final int n = graph.size();
-        final RaterLayout layout = ratings.layout();
+        final RaterLayout layout = ratings.layout(pool);
         final int[] rows = layout.raterRows;
         final int observer = graph.row(graph.observer);
 
         // What each rater hands to one account it follows, per unit of its own trust.
-        final int[] out = new int[rows.length];
+        final int[] out = layout.edgesOf.clone();
         for (int i = 0; i < n; i++) {
-            for (int e = layout.off[i], end = layout.off[i + 1]; e < end; e++) {
-                if (layout.rater[e] != layout.numberOf[i] && carriesTrust(layout.kind[e])) out[layout.rater[e]]++;
+            // Plain follows all count, but one of oneself.
+            for (int e = layout.ratesItself[i] ? layout.off[i] : layout.followsEnd[i], end = layout.off[i + 1]; e < end; e++) {
+                if (layout.rater[e] == layout.numberOf[i] || !carriesTrust(layout.kind[e])) out[layout.rater[e]]--;
             }
         }
         final double[] share = new double[rows.length];
@@ -87,7 +91,7 @@ public record TrustCeiling(double passedOn, double unit) {
                 trust = passed;
                 break;
             }
-            trust = mixer.next(held, passed, moved);
+            trust = rounds < MIXED_ROUNDS ? mixer.next(held, passed, moved) : passed;
         }
 
         for (int k = 0; k < rows.length; k++) given[k] = share[k] * trust[k];
@@ -116,7 +120,9 @@ public record TrustCeiling(double passedOn, double unit) {
         final int self = layout.numberOf[i];
         double sum = i == observer ? 1.0 : 0.0;
         int e = layout.off[i];
-        for (int followsEnd = layout.followsEnd[i]; e < followsEnd; e++) if (rater[e] != self) sum += given[rater[e]];
+        if (!layout.ratesItself[i]) {
+            for (int followsEnd = layout.followsEnd[i]; e < followsEnd; e++) sum += given[rater[e]];
+        }
         for (int end = layout.off[i + 1]; e < end; e++) {
             if (rater[e] != self && carriesTrust(layout.kind[e])) sum += given[rater[e]];
         }

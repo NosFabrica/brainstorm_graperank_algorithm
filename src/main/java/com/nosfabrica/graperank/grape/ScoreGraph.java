@@ -146,9 +146,14 @@ final class ScoreGraph {
 
     /** A group growing slower than this a round settles near 0.02, the default verified line. */
     static final double SETTLED_SHARE = 0.01;
-    /** Most rounds a run with a ceiling goes on after no Influence moves by more than the
-     * loop-break delta: mutes can make a tiny one swing to and from 0 for good. */
+    /** Most rounds a run goes on while no rater's Influence moves by more than the loop-break delta. */
     static final int MAX_SLOW_ROUNDS = 200;
+    /** Rounds in a row in which all that moved went back to where it was two rounds before, after
+     * which a run ends. */
+    static final int FLIPPING_ROUNDS = 10;
+    /** Most rounds in all. The slowest growth {@link #SETTLED_SHARE} lets go on takes about 900
+     * from where it moves by the loop-break delta to an Influence of 1.0. */
+    static final int MAX_ROUNDS = 1500;
     /** In a range's count: a row past the loop-break delta, above the rows past the share alone. */
     private static final long PAST_DELTA = 1L << 32;
 
@@ -161,9 +166,14 @@ final class ScoreGraph {
      * A run with a ceiling also goes on while any Influence still moves by more than
      * {@link #SETTLED_SHARE} of itself: a group that lifts itself grows by a share each round, and
      * while small it moves by less than the loop-break delta. Without that, whether it takes off
-     * depends on how long unrelated accounts keep the run going. Returns rounds. */
+     * depends on how long unrelated accounts keep the run going.
+     *
+     * Users who mute each other can swing between two Influences for good: all high, so all muted
+     * to nothing, so nobody muted. Such a run ends after {@link #FLIPPING_ROUNDS}, and one that
+     * does not settle otherwise after a limit; each user is then given the lower of their last two
+     * Influences. Returns rounds. */
     int iterateSynchronous(Csr ratings, GrapeRankParams params, ForkJoinPool pool, double[] ceiling) {
-        final RaterLayout layout = ratings.layout();
+        final RaterLayout layout = ratings.layout(pool);
         final int[] rows = layout.raterRows;
         final int[] others = layout.otherRows;
         Raters now = new Raters(rows.length);
@@ -173,10 +183,12 @@ final class ScoreGraph {
         boolean othersCurrent = true;
         int rounds = 0;
         int slowRounds = 0;
+        int flippingRounds = 0;
 
         while (true) {
             final Raters from = now;
             final Raters to = next;
+            final Raters earlier = previous;
             // Counted, not any-match: every range must be computed.
             long moved = layout.countOverRaters(pool, (first, last) -> {
                 long count = 0;
@@ -190,13 +202,20 @@ final class ScoreGraph {
             rounds++;
             System.out.println("NUMBER OF ROUNDS: " + rounds);
 
-            boolean stop = moved < PAST_DELTA && moved > 0 && ++slowRounds >= MAX_SLOW_ROUNDS;
-            if (moved == 0 || stop) {
+            if (moved < PAST_DELTA) slowRounds++;
+            flippingRounds = moved > 0 && rounds > 1 && allThatMovedWentBack(layout, pool, earlier, from, to, ceiling != null)
+                    ? flippingRounds + 1 : 0;
+            if (flippingRounds >= FLIPPING_ROUNDS || slowRounds >= MAX_SLOW_ROUNDS || rounds >= MAX_ROUNDS) {
+                System.out.println("Stopped after " + rounds + " rounds with Influences still moving");
+                keepLower(layout, pool, earlier, from, to, params, ceiling);
+                return rounds;
+            }
+
+            if (moved == 0) {
                 // Nobody reads the others' Influence, so theirs is worked out only once it can end
                 // the run. After rounds without them, what they held follows from the round before.
                 final boolean current = othersCurrent;
-                final Raters earlier = previous;
-                moved += layout.countOverOthers(pool, (first, last) -> {
+                moved = layout.countOverOthers(pool, (first, last) -> {
                     long count = 0;
                     for (int k = first; k < last; k++) {
                         int i = others[k];
@@ -207,8 +226,7 @@ final class ScoreGraph {
                     }
                     return count;
                 });
-                if (moved == 0 || stop) {
-                    if (stop) System.out.println("Stopped with " + moved + " Influences still moving");
+                if (moved == 0) {
                     for (int k = 0; k < rows.length; k++) influence[rows[k]] = to.influence[k];
                     return rounds;
                 }
@@ -220,6 +238,42 @@ final class ScoreGraph {
             previous = from;
             now = to;
         }
+    }
+
+    private static boolean allThatMovedWentBack(RaterLayout layout, ForkJoinPool pool, Raters earlier, Raters from,
+                                                Raters to, boolean untilSettled) {
+        return 0 == layout.countOverRaters(pool, (first, last) -> {
+            long count = 0;
+            for (int k = first; k < last; k++) {
+                if (movement(to.influence[k], from.influence[k], untilSettled) != 0
+                        && movement(to.influence[k], earlier.influence[k], untilSettled) != 0) count++;
+            }
+            return count;
+        });
+    }
+
+    /** Gives every user the lower of their Influences in the last two rounds, [from] and [to], with
+     * the values it came from: [from] was worked out from [earlier], and [to] from [from]. */
+    private void keepLower(RaterLayout layout, ForkJoinPool pool, Raters earlier, Raters from, Raters to,
+                           GrapeRankParams params, double[] ceiling) {
+        layout.countOverRaters(pool, (first, last) -> {
+            for (int k = first; k < last; k++) {
+                int i = layout.raterRows[k];
+                influence[i] = !pinned[i] && from.influence[k] < to.influence[k]
+                        ? rate(i, earlier, layout, params, ceiling) : to.influence[k];
+            }
+            return 0L;
+        });
+        layout.countOverOthers(pool, (first, last) -> {
+            for (int k = first; k < last; k++) {
+                int i = layout.otherRows[k];
+                if (pinned[i]) continue;
+                double before = rate(i, earlier, layout, params, ceiling);
+                influence[i] = rate(i, from, layout, params, ceiling);
+                if (before < influence[i]) influence[i] = rate(i, earlier, layout, params, ceiling);
+            }
+            return 0L;
+        });
     }
 
     /** Raters' Influence in one round, by rater number, and the weight a plain follow of theirs has. */
@@ -390,8 +444,8 @@ final class ScoreGraph {
 
         /** The same edges for a synchronous sweep. It takes over their array: a second one of
          * tens of millions of edges is too much to hold. */
-        RaterLayout layout() {
-            if (layout == null) layout = new RaterLayout(off, src, kind);
+        RaterLayout layout(ForkJoinPool pool) {
+            if (layout == null) layout = new RaterLayout(off, src, kind, pool);
             return layout;
         }
     }

@@ -30,18 +30,21 @@ final class RaterLayout {
     final int[] otherRows;
     /** Per row its rater number, or -1. */
     final int[] numberOf;
+    /** Per rater number its edges, of any kind. */
+    final int[] edgesOf;
+    /** Whether a row is among its own raters. */
+    final boolean[] ratesItself;
     private final int[] raterTasks;
     private final int[] otherTasks;
 
     /** Numbers the edges in place: [src] holds rows before and rater numbers after. */
-    RaterLayout(int[] off, int[] src, byte[] kind) {
+    RaterLayout(int[] off, int[] src, byte[] kind, ForkJoinPool pool) {
         this.off = off;
         this.rater = src;
         this.kind = kind;
         int n = off.length - 1;
 
-        int[] edges = new int[n];
-        for (int row : src) edges[row]++;
+        int[] edges = edgesByRow(src, n, pool);
         int most = 0;
         int raters = 0;
         for (int count : edges) {
@@ -65,16 +68,48 @@ final class RaterLayout {
                 raterRows[numberOf[i]] = i;
             }
         }
-        for (int e = 0; e < src.length; e++) src[e] = numberOf[src[e]];
-
-        followsEnd = new int[n];
-        for (int i = 0; i < n; i++) {
-            int e = off[i];
-            while (e < off[i + 1] && kind[e] == ScoreGraph.FOLLOW) e++;
-            followsEnd[i] = e;
-        }
+        edgesOf = new int[raters];
+        for (int k = 0; k < raters; k++) edgesOf[k] = edges[raterRows[k]];
         raterTasks = tasks(raterRows);
         otherTasks = tasks(otherRows);
+
+        followsEnd = new int[n];
+        ratesItself = new boolean[n];
+        countOverRaters(pool, (first, last) -> number(raterRows, first, last));
+        countOverOthers(pool, (first, last) -> number(otherRows, first, last));
+    }
+
+    /** Each part of the edges is counted on its own thread, into its own array. */
+    private static int[] edgesByRow(int[] src, int n, ForkJoinPool pool) {
+        int parts = pool == null || src.length < WORK_PER_TASK ? 1 : pool.getParallelism();
+        int[][] byPart = new int[parts][];
+        eachTask(pool, parts, p -> {
+            int[] count = new int[n];
+            for (int e = (int) ((long) src.length * p / parts), end = (int) ((long) src.length * (p + 1) / parts); e < end; e++) {
+                count[src[e]]++;
+            }
+            byPart[p] = count;
+        });
+        int[] edges = byPart[0];
+        for (int p = 1; p < parts; p++) for (int i = 0; i < n; i++) edges[i] += byPart[p][i];
+        return edges;
+    }
+
+    private long number(int[] rows, int first, int last) {
+        for (int k = first; k < last; k++) {
+            int i = rows[k];
+            int end = off[i + 1];
+            int e = off[i];
+            while (e < end && kind[e] == ScoreGraph.FOLLOW) e++;
+            followsEnd[i] = e;
+            boolean itself = false;
+            for (e = off[i]; e < end; e++) {
+                itself |= rater[e] == i;
+                rater[e] = numberOf[rater[e]];
+            }
+            ratesItself[i] = itself;
+        }
+        return 0;
     }
 
     private int[] tasks(int[] rows) {

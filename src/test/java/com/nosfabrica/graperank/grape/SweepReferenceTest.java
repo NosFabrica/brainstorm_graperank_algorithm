@@ -2,7 +2,9 @@ package com.nosfabrica.graperank.grape;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ForkJoinPool;
 
@@ -93,7 +95,88 @@ class SweepReferenceTest {
             }
             held = next;
             if (!moved) return new Object[] {rounds, held};
-            if (rounds == 150) return null; // Swings for good: the cap decides, and is tested elsewhere.
+            if (rounds == 1000) return null; // Swings for good.
+        }
+    }
+
+    /** What each user is given when a run is ended after [rounds]: the lower of the last two. */
+    private static double[] lowerOfTheLastTwo(Network network, double[] ceiling, int rounds) {
+        ScoreGraph graph = network.graph();
+        double[] before = null;
+        double[] held = graph.influence.clone();
+        for (int r = 0; r < rounds; r++) {
+            before = held;
+            held = round(network, graph, held, ceiling);
+        }
+        double[] lower = new double[held.length];
+        for (int i = 0; i < lower.length; i++) lower[i] = Math.min(before[i], held[i]);
+        return lower;
+    }
+
+    /** The Observer follows everyone, and most of them mute each other. */
+    private static Network ofMuters(long seed) {
+        Random random = new Random(seed);
+        int muters = 60 + random.nextInt(60);
+        int users = 1 + muters + 20;
+        List<int[]> edges = new ArrayList<>();
+        for (int i = 1; i < users; i++) edges.add(new int[] {0, i, 1});
+        for (int i = 1; i <= muters; i++) {
+            for (int j = 1; j < users; j++) if (i != j && random.nextInt(10) > 0) edges.add(new int[] {i, j, 2});
+        }
+        return new Network(users, edges.toArray(int[][]::new), seed);
+    }
+
+    @Test
+    void aRunThatSwingsForGoodEndsWithTheLowerOfItsLastTwoRounds() {
+        ForkJoinPool pool = new ForkJoinPool(3);
+        int swinging = 0;
+        try {
+            for (long seed = 0; seed < 400; seed++) {
+                Network network = ofMuters(seed);
+                double[] ceiling = seed % 2 == 0 ? null
+                        : new TrustCeiling(0.85, seed % 4 == 1 ? 1e-7 : 10).of(network.graph(), network.ratings(), null);
+                if (plainSweep(network, ceiling) != null) continue;
+                swinging++;
+                ScoreGraph graph = network.graph();
+                int rounds = graph.iterateSynchronous(network.ratings(), PARAMS, seed % 3 == 0 ? pool : null, ceiling);
+                assertTrue(rounds < 1000, rounds + " rounds, network " + seed);
+                assertArrayEquals(lowerOfTheLastTwo(network, ceiling, rounds), graph.influence, 0.0, "network " + seed);
+                for (int i = 0; i < network.users(); i++) {
+                    if (graph.pinned[i]) continue;
+                    double earned = Math.max(graph.averageScore[i] * graph.confidence[i], 0);
+                    double held = (ceiling == null ? earned : Math.min(earned, ceiling[i])) * graph.factor[i];
+                    assertEquals(held, graph.influence[i], 0.0, "the values it came from, network " + seed);
+                }
+            }
+        } finally {
+            pool.shutdown();
+        }
+        assertTrue(swinging > 200, "" + swinging);
+    }
+
+    /** A pool changes how the edges are arranged, not what the arrangement is. */
+    @Test
+    void theLayoutIsTheSameOnAnyNumberOfThreads() {
+        Random random = new Random(2);
+        int users = 3000;
+        int[][] edges = new int[200_000][];
+        Arrays.setAll(edges, e -> new int[] {random.nextInt(users / 2), random.nextInt(users), e % 50 == 0 ? 2 : 0});
+        Network network = new Network(users, edges, 1);
+        RaterLayout one = network.ratings().layout(null);
+        ForkJoinPool pool = new ForkJoinPool(3);
+        try {
+            RaterLayout spread = network.ratings().layout(pool);
+            assertArrayEquals(one.rater, spread.rater);
+            assertArrayEquals(one.followsEnd, spread.followsEnd);
+            assertArrayEquals(one.edgesOf, spread.edgesOf);
+            assertArrayEquals(one.ratesItself, spread.ratesItself);
+        } finally {
+            pool.shutdown();
+        }
+        for (int i = 0; i < users; i++) {
+            boolean itself = false;
+            for (int[] edge : edges) if (edge[0] == i && edge[1] == i) { itself = true; break; }
+            assertEquals(itself, one.ratesItself[i]);
         }
     }
 
@@ -149,7 +232,7 @@ class SweepReferenceTest {
      * the result back in unchanged. */
     @Test
     void theMixerFallsBackToTheResultWhenStepsGrow() {
-        RaterLayout layout = Network.random(4).ratings().layout();
+        RaterLayout layout = Network.random(4).ratings().layout(null);
         int size = layout.raterRows.length;
         assertTrue(size > 2);
         FixedPointMixer mixer = new FixedPointMixer(layout, null, size);
