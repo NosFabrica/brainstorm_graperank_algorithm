@@ -137,7 +137,7 @@ class SweepReferenceTest {
                 trust = next;
             }
 
-            assertArrayEquals(trust, new TrustCeiling(0.85, 1.0).of(graph, network.ratings(), null), 1e-8, "network " + seed);
+            assertArrayEquals(trust, new TrustCeiling(0.85, 1.0).of(graph, network.ratings(), null), 1e-11, "network " + seed);
         }
     }
 
