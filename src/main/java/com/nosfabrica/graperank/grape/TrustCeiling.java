@@ -8,7 +8,7 @@ import java.util.concurrent.ForkJoinPool;
  * The Observer holds 1.0 of trust. Every account passes on [passedOn] of what reaches it, divided
  * equally among everyone it follows or designates, so accounts that follow each other share what
  * enters from outside and cannot add to it. A follow of oneself carries nothing. Mutes and reports
- * carry no trust, but an account that is muted or reported passes on less ({@link #score}).
+ * carry no trust and take none away: they count in the muted account's own score.
  *
  * [passedOn]: the share of its trust an account hands on, in (0, 1). [unit]: the trust that allows
  * an Influence of 1.0. */
@@ -35,34 +35,14 @@ public record TrustCeiling(double passedOn, double unit) {
         }
     }
 
-    /** Scores [graph] under the ceiling, twice when anyone is muted or reported: how much of its
-     * trust such an account passes on is its {@link ScoreGraph#standing}, known only once it is
-     * scored. The second time starts over, since a ring that was let in would otherwise hold
-     * itself up. Returns the rounds of both. */
-    int score(ScoreGraph graph, ScoreGraph.Csr ratings, GrapeRankParams params, ForkJoinPool pool) {
-        double[] ceilings = of(graph, ratings, pool);
-        int rounds = graph.iterateSynchronous(ratings, params, pool, ceilings);
-        double[] standing = graph.standing(ratings, params);
-        if (standing == null) return rounds;
-
-        ceilings = of(graph, ratings, pool, standing, ceilings);
-        graph.restart();
-        return rounds + graph.iterateSynchronous(ratings, params, pool, ceilings);
-    }
-
-    double[] of(ScoreGraph graph, ScoreGraph.Csr ratings, ForkJoinPool pool) {
-        return of(graph, ratings, pool, null, null);
-    }
-
-    /** Each row's ceiling. [standing]: the share of its trust each row passes on, null for all of
-     * it. [from]: ceilings to start from, only to get there sooner, or null. A compromised key passes nothing on and an NIP-05 penalised account
+    /** Each row's ceiling. A compromised key passes nothing on and an NIP-05 penalised account
      * its reduced share: both are the row's `factor`. A round is split into row ranges on [pool],
      * or run on the calling thread when it is null, with the same result to the last bit.
      *
      * Only one set of values passes on exactly what it holds, so {@link FixedPointMixer} may guess
      * at it to save rounds: a guess counts only once a plain round has moved it by less than
      * {@link #SETTLED}. */
-    double[] of(ScoreGraph graph, ScoreGraph.Csr ratings, ForkJoinPool pool, double[] standing, double[] from) {
+    double[] of(ScoreGraph graph, ScoreGraph.Csr ratings, ForkJoinPool pool) {
         long startTime = System.currentTimeMillis();
         final int n = graph.size();
         final RaterLayout layout = ratings.layout();
@@ -79,13 +59,11 @@ public record TrustCeiling(double passedOn, double unit) {
         final double[] share = new double[rows.length];
         for (int k = 0; k < rows.length; k++) {
             if (out[k] == 0) continue;
-            share[k] = passedOn * graph.factor[rows[k]] * (standing == null ? 1.0 : standing[rows[k]]) / out[k];
+            share[k] = passedOn * graph.factor[rows[k]] / out[k];
         }
 
         double[] trust = new double[rows.length];
-        for (int k = 0; k < rows.length; k++) {
-            trust[k] = from != null ? from[rows[k]] * unit : rows[k] == observer ? 1.0 : 0.0;
-        }
+        for (int k = 0; k < rows.length; k++) if (rows[k] == observer) trust[k] = 1.0;
 
         // Nobody reads the trust of an account that follows nobody: the raters' settles first.
         final FixedPointMixer mixer = new FixedPointMixer(layout, pool, rows.length);

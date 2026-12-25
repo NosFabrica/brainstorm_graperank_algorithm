@@ -292,38 +292,6 @@ final class ScoreGraph {
         };
     }
 
-    /** Back to before the first round: everyone not pinned at Influence 0. */
-    void restart() {
-        for (int i = 0; i < userIds.length; i++) if (!pinned[i]) influence[i] = 0.0;
-    }
-
-    /** The share of its trust each row may pass on given how it is rated, from a finished run: 1
-     * for a row nobody with Influence mutes or reports, else its average rating against that of an
-     * account that is only followed, down to 0. Pinned rows are the Observer's choice: 1. Null
-     * when every row's is 1. */
-    double[] standing(Csr ratings, GrapeRankParams params) {
-        RaterLayout layout = ratings.layout();
-        double[] standing = null;
-        double followed = params.followRating() > 0 ? params.followRating() : 1.0;
-        for (int i = 0; i < userIds.length; i++) {
-            if (pinned[i]) continue;
-            boolean disputed = false;
-            for (int e = layout.followsEnd[i], end = layout.off[i + 1]; e < end && !disputed; e++) {
-                byte k = layout.kind[e];
-                disputed = (k == MUTE || k == REPORT) && influence[layout.raterRows[layout.rater[e]]] > 0;
-            }
-            if (!disputed) continue;
-            double share = Math.min(1.0, Math.max(averageScore[i] / followed, 0.0));
-            if (share == 1.0) continue;
-            if (standing == null) {
-                standing = new double[userIds.length];
-                Arrays.fill(standing, 1.0);
-            }
-            standing[i] = share;
-        }
-        return standing;
-    }
-
     /** Dead zone: an Influence that moved less than `width` from its stored value takes the
      * stored value, so every cutoff, rounding and diff after this reads the same number as
      * last run. [stored] is aligned with the rows; no stored value is 0, so a score is stored once it reaches `width`; at

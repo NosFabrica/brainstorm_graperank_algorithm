@@ -152,21 +152,6 @@ class TrustCeilingTest {
     }
 
     @Test
-    void anAccountPassesOnTheShareItsStandingAllows() {
-        follow(0, 1, 2);
-        follow(1, 3);
-        follow(2, 4);
-        ScoreGraph.Csr ratings = edges.toCsr(5);
-
-        double[] first = trust.of(users(5), ratings, null);
-        double[] ceiling = trust.of(users(5), ratings, null, new double[] {1, 0.25, 0, 1, 1}, first);
-
-        assertEquals(0.425, ceiling[1], CLOSE, "what reaches it is not reduced");
-        assertEquals(0.25 * 0.85 * 0.425, ceiling[3], CLOSE);
-        assertEquals(0.0, ceiling[4], CLOSE);
-    }
-
-    @Test
     void anObserverWithNoFollowsTrustsNobodyElse() {
         follow(1, 2);
 

@@ -299,49 +299,26 @@ class GraperankV2Test {
 
     /** With a unit at which those followed are held to the ceiling, and no one else is. */
     @Test
-    void whoAMutedAccountFollowsHasALowerCeiling() {
+    void aMuteLowersTheMutedAccountsScoreAndNotTheCeilingOfWhoItFollows() {
         List<String> people = names("friend", 20);
         String muted = people.get(0);
         List<String> followed = names("followed", 100);
         ScoreAlgorithm<?> algorithm = GrapeRankScoreAlgorithm.v2(1, 0.1);
         double ceiling = 0.85 * 0.85 / people.size() / followed.size() / 0.1;
         FollowNetwork network = new FollowNetwork().follow(OBSERVER, people).follow(muted, followed);
-        assertEquals(ceiling, network.scores(algorithm).get(followed.get(0)).getInfluence(), 1e-9);
+        Map<String, ScoreCard> before = network.scores(algorithm);
 
-        double standing = 1.0;
-        for (int muters : new int[] {1, 5}) {
-            for (String friend : people.subList(1, 1 + muters)) network.mute(friend, muted);
-            Map<String, ScoreCard> scores = network.scores(algorithm);
+        network.mute(people.get(1), muted);
+        Map<String, ScoreCard> after = network.scores(algorithm);
 
-            double average = scores.get(muted).getAverageScore();
-            assertTrue(average > 0 && average < standing, "" + average);
-            assertEquals(ceiling * average, scores.get(followed.get(0)).getInfluence(), 1e-9);
-            standing = average;
-        }
-    }
+        assertTrue(after.get(muted).getInfluence() < before.get(muted).getInfluence());
+        assertEquals(ceiling, before.get(followed.get(0)).getInfluence(), 1e-9);
+        assertEquals(ceiling, after.get(followed.get(0)).getInfluence(), 1e-9);
 
-    /** Muted down to 0, though forty people the Observer follows still follow it. */
-    @Test
-    void aGateMutedDownToNothingLetsNothingIntoTheRing() {
-        List<String> ring = names("bot", 200);
-        FollowNetwork network = networkWithRing(ring);
-        assertTrue(highest(network.scores(v2()), ring) > 0);
-        for (String person : PEOPLE.subList(GATE_FOLLOWERS, PEOPLE.size())) network.mute(person, GATE);
-
-        Map<String, ScoreCard> scores = network.scores(v2());
-
-        assertEquals(0.0, scores.get(GATE).getInfluence());
-        assertEquals(0.0, highest(scores, ring), 1e-6);
-    }
-
-    /** A mute by someone with no Influence says nothing. */
-    @Test
-    void aStrangersMuteTakesNothing() {
-        List<String> ring = names("bot", 200);
-        PubkeyResult without = networkWithRing(ring).result(v2(), List.of(), List.of());
-        PubkeyResult with = networkWithRing(ring).mute("nobody", GATE).result(v2(), List.of(), List.of());
-
-        assertSameToTheLastBit(without, with);
+        // Muted more, its follow weighs too little to reach that ceiling.
+        for (String friend : people.subList(2, 6)) network.mute(friend, muted);
+        double least = network.scores(algorithm).get(followed.get(0)).getInfluence();
+        assertTrue(least > 0 && least < ceiling, "" + least);
     }
 
     @Test
