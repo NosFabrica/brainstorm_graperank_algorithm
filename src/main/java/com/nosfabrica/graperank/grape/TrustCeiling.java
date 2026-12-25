@@ -16,12 +16,12 @@ public record TrustCeiling(double passedOn, double unit) {
 
     /** Both are part of the algorithm, not preset parameters: a new value is a new revision. */
     public static final double DEFAULT_PASSED_ON = 0.85;
-    public static final double DEFAULT_UNIT = 1e-7;
+    public static final double DEFAULT_UNIT = 3e-7;
 
     /** The pass ends when a round moves the trust of everyone who follows someone by less than this
      * in all. The rest hold what those pass on, so theirs is no further off. What is still to move
      * can be 1 / (1 - passedOn) times as much, and is divided by the unit: at the defaults it is
-     * under 1e-4 of Influence for everyone together. */
+     * under 3e-5 of Influence for everyone together. */
     static final double SETTLED = 1e-12;
     /** Rounds after which each result is fed back in as it is. What still moves then shrinks to
      * [passedOn] of itself or less a round, which at the default settles in under 200 more. */

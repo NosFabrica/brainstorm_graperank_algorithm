@@ -74,7 +74,7 @@ that goes up only when scores can change, its params, and a `Declaration` of wha
 - **`graperank_v2`** is `graperank_jacobi` with a ceiling on each user's Influence: the trust that
   reaches them from the Observer (`TrustCeiling`). Before scoring, the Observer's 1.0 of trust is
   passed along follows and designations, each account handing on 0.85 of its own divided among
-  everyone it follows; `1e-7` of trust allows an Influence of 1.0. Accounts that all follow each
+  everyone it follows; `3e-7` of trust allows an Influence of 1.0. Accounts that all follow each
   other can share what enters from outside but not add to it, so a ring cannot lift itself. Mutes
   and reports count in a user's own score, with the same weights as in `graperank`, and not in the
   trust passed on. A follow of oneself carries no trust. The run goes on

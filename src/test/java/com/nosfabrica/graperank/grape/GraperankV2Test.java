@@ -137,12 +137,12 @@ class GraperankV2Test {
      * follows. */
     @Test
     void aBotInsideTheRingHasItsShareOfWhatTheRingHolds() {
-        List<String> ring = names("bot", 200);
+        List<String> ring = names("bot", 100);
         double follows = ring.size() - 1;
-        double expected = 0.85 * TRUST_ENTERING / 0.15 / (follows + 0.85) / 1e-7;
-        // The pass stops with 1e-9 of trust still moving, of which 0.85 / 0.15 would yet arrive,
+        double expected = 0.85 * TRUST_ENTERING / 0.15 / (follows + 0.85) / 3e-7;
+        // The pass stops with this much trust still moving, of which 0.85 / 0.15 would yet arrive,
         // spread over the ring.
-        double yetToArrive = 1e-9 * 0.85 / 0.15 / follows / 1e-7;
+        double yetToArrive = TrustCeiling.SETTLED * 0.85 / 0.15 / follows / 3e-7;
 
         Map<String, ScoreCard> scores = networkWithRing(ring).scores(v2());
 

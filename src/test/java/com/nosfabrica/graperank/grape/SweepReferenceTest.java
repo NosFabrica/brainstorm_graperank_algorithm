@@ -134,7 +134,7 @@ class SweepReferenceTest {
             for (long seed = 0; seed < 400; seed++) {
                 Network network = ofMuters(seed);
                 double[] ceiling = seed % 2 == 0 ? null
-                        : new TrustCeiling(0.85, seed % 4 == 1 ? 1e-7 : 10).of(network.graph(), network.ratings(), null);
+                        : new TrustCeiling(0.85, seed % 4 == 1 ? TrustCeiling.DEFAULT_UNIT : 10).of(network.graph(), network.ratings(), null);
                 if (plainSweep(network, ceiling) != null) continue;
                 swinging++;
                 ScoreGraph graph = network.graph();
