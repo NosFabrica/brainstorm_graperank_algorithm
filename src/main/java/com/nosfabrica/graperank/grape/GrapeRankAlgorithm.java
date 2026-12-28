@@ -37,13 +37,25 @@ public class GrapeRankAlgorithm {
     private final StoredScores scores;
 
     private final Sweep sweep;
+    /** Null for GrapeRank without one. */
+    private final TrustCeiling ceiling;
 
     public GrapeRankAlgorithm(WorkerGraph graph, StoredScores scores) {
         this(graph, scores, Sweep.IN_PLACE);
     }
 
     public GrapeRankAlgorithm(WorkerGraph graph, StoredScores scores, Sweep sweep) {
+        this(graph, scores, sweep, null);
+    }
+
+    /** [ceiling] holds each computed Influence to the trust that reaches the user; it needs a
+     * synchronous [sweep]. */
+    public GrapeRankAlgorithm(WorkerGraph graph, StoredScores scores, Sweep sweep, TrustCeiling ceiling) {
+        if (ceiling != null && !sweep.synchronous) {
+            throw new IllegalArgumentException("a trust ceiling needs a synchronous sweep");
+        }
         this.sweep = sweep;
+        this.ceiling = ceiling;
         this.graph = graph;
         this.scores = scores;
     }
@@ -399,9 +411,12 @@ public class GrapeRankAlgorithm {
                 + "s, " + edgeCount + " edges)");
 
         long algoStartTime = System.currentTimeMillis();
-        int rounds = sweep.synchronous
-                ? graph.iterateSynchronous(ratingsByUser, params, sweep.pool)
-                : graph.iterate(ratingsByUser, params);
+        int rounds;
+        if (sweep.synchronous) {
+            double[] ceilings = ceiling == null ? null : ceiling.of(graph, ratingsByUser, sweep.pool);
+            rounds = graph.iterateSynchronous(ratingsByUser, params, sweep.pool, ceilings);
+        }
+        else rounds = graph.iterate(ratingsByUser, params);
         long algoEndTime = System.currentTimeMillis();
         System.out.println("Algorithm took " + (algoEndTime - algoStartTime) / 1000.0 + " seconds"
                 + (sweep.synchronous ? " (synchronous, " + sweep.threads() + " threads)" : ""));
@@ -435,7 +450,7 @@ public class GrapeRankAlgorithm {
                                                Collection<Integer> designated, Collection<Integer> compromised) {
         long startTime = System.currentTimeMillis();
         RememberedScores remembered = new RememberedScores(scores);
-        ScoredRun scored = new GrapeRankAlgorithm(graph, remembered, sweep).score(observer, params, designated, compromised);
+        ScoredRun scored = new GrapeRankAlgorithm(graph, remembered, sweep, ceiling).score(observer, params, designated, compromised);
         return PostRun.complete(scored, remembered::held, startTime, remembered.storedIds(), graph.asOfMillis());
     }
 }

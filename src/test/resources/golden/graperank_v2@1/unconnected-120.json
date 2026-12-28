@@ -1,0 +1,52 @@
+{
+  "success" : false,
+  "rounds" : 1,
+  "changed" : [ "cdc1b47d714feb724ee7e5b825963da557e82ddc7ba4a2410000000000000003", "e43f0094571b8142ce443c3ae7057d6d51646d6bb70089f40000000000000077", "87bfaec052dc3c64df5781e87cdb6194d5af3c455edccd760000000000000078" ],
+  "write" : [ "cdc1b47d714feb724ee7e5b825963da557e82ddc7ba4a2410000000000000003", "e43f0094571b8142ce443c3ae7057d6d51646d6bb70089f40000000000000077", "87bfaec052dc3c64df5781e87cdb6194d5af3c455edccd760000000000000078" ],
+  "clear" : [ ],
+  "persistFloor" : 1.0E-4,
+  "scorecards" : {
+    "87bfaec052dc3c64df5781e87cdb6194d5af3c455edccd760000000000000078" : {
+      "observer" : "ba5ef7d5b5a210d7d5e36d170adf1406750d2dc44e5fcfbb0000000000000000",
+      "observee" : "87bfaec052dc3c64df5781e87cdb6194d5af3c455edccd760000000000000078",
+      "context" : "not a bot",
+      "hops" : 999,
+      "averageScore" : 0.95,
+      "input" : "Infinity",
+      "confidence" : 1.0,
+      "influence" : 0.95,
+      "verified" : true,
+      "trusted_followers" : 0,
+      "trusted_reporters" : 0,
+      "trusted_muters" : 0
+    },
+    "cdc1b47d714feb724ee7e5b825963da557e82ddc7ba4a2410000000000000003" : {
+      "observer" : "ba5ef7d5b5a210d7d5e36d170adf1406750d2dc44e5fcfbb0000000000000000",
+      "observee" : "cdc1b47d714feb724ee7e5b825963da557e82ddc7ba4a2410000000000000003",
+      "context" : "not a bot",
+      "hops" : 999,
+      "averageScore" : 0.95,
+      "input" : "Infinity",
+      "confidence" : 1.0,
+      "influence" : 0.95,
+      "verified" : true,
+      "trusted_followers" : 1,
+      "trusted_reporters" : 0,
+      "trusted_muters" : 0
+    },
+    "e43f0094571b8142ce443c3ae7057d6d51646d6bb70089f40000000000000077" : {
+      "observer" : "ba5ef7d5b5a210d7d5e36d170adf1406750d2dc44e5fcfbb0000000000000000",
+      "observee" : "e43f0094571b8142ce443c3ae7057d6d51646d6bb70089f40000000000000077",
+      "context" : "not a bot",
+      "hops" : 999,
+      "averageScore" : 0.95,
+      "input" : "Infinity",
+      "confidence" : 1.0,
+      "influence" : 0.95,
+      "verified" : true,
+      "trusted_followers" : 0,
+      "trusted_reporters" : 0,
+      "trusted_muters" : 0
+    }
+  }
+}

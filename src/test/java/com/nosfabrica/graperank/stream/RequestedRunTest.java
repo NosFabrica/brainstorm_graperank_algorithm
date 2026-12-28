@@ -51,11 +51,11 @@ class RequestedRunTest {
 
     @Test
     void anAlgorithmThisWorkerDoesNotServeIsRefusedByName() {
-        ObjectNode request = request().put("algorithm", "graperank_v2");
+        ObjectNode request = request().put("algorithm", "no_such_algorithm");
         request.set("params", params(0.02));
 
         UnknownAlgorithmException e = assertThrows(UnknownAlgorithmException.class, () -> RequestedRun.of(request, served));
-        assertTrue(e.getMessage().contains("graperank_v2"), e.getMessage());
+        assertTrue(e.getMessage().contains("no_such_algorithm"), e.getMessage());
     }
 
     @Test
